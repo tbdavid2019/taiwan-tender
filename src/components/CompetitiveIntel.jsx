@@ -40,8 +40,9 @@ const PROFILE_TABS = [
 ];
 
 function companyNetworkUrl(companyId, companyName) {
-  const q = /^\d{8}$/.test(String(companyId || "")) ? companyId : companyName || "";
-  return `https://taiwan-company-network.david888.com/?q=${encodeURIComponent(q)}`;
+  const target = companyName || companyId || "";
+  if (!target) return "https://taiwan-company-network.david888.com/";
+  return `https://taiwan-company-network.david888.com/graph?company=${encodeURIComponent(target)}`;
 }
 
 function outcomeBadge(outcome) {
