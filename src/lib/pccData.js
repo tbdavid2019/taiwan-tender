@@ -313,3 +313,73 @@ export function computeYearWindowStats(profile, yearsBack, referenceYear) {
     total_award_amount: awardAmount,
   };
 }
+
+export const TWCOMPANY_DATA_BASE =
+  "https://raw.githubusercontent.com/tbdavid2019/twcompany-actions-probe/main/data";
+
+const registrationCache = new Map();
+
+export function normalizeTaxId(value) {
+  if (value === null || value === undefined) return null;
+  const digits = String(value).replace(/\D/g, "");
+  if (!digits || digits.length > 8) return null;
+  return digits.padStart(8, "0");
+}
+
+export function computeCompanyAgeYears(foundedStr, referenceDate = new Date()) {
+  if (!foundedStr || typeof foundedStr !== "string") return null;
+  const m = foundedStr.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return null;
+  const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  if (Number.isNaN(dt.getTime())) return null;
+  const diffMs = referenceDate.getTime() - dt.getTime();
+  if (diffMs < 0) return 0;
+  return Math.floor((diffMs / (1000 * 60 * 60 * 24 * 365.25)) * 10) / 10;
+}
+
+export async function fetchCompanyRegistration(taxId, options = {}) {
+  const normalized = normalizeTaxId(taxId);
+  if (!normalized) return null;
+  const base = (options.baseUrl || TWCOMPANY_DATA_BASE).replace(/\/+$/, "");
+  const prefix = normalized.slice(0, 3);
+  const fetcher = options.fetchImpl || globalThis.fetch;
+  if (typeof fetcher !== "function") return null;
+
+  const cacheKey = `${base}|${prefix}`;
+  let shardPromise = registrationCache.get(cacheKey);
+  if (!shardPromise || options.noCache) {
+    const url = `${base}/by_prefix/${prefix}.json.gz`;
+    shardPromise = (async () => {
+      try {
+        const res = await fetcher(url);
+        if (!res.ok) return null;
+        const ctype = (res.headers?.get("content-type") || "").toLowerCase();
+        if (ctype.includes("application/json")) {
+          return await res.json();
+        }
+        try {
+          const text = await gunzipText(res);
+          return JSON.parse(text);
+        } catch {
+          return JSON.parse(await res.text());
+        }
+      } catch {
+        return null;
+      }
+    })();
+    if (!options.noCache) {
+      registrationCache.set(cacheKey, shardPromise);
+    }
+  }
+
+  const shard = await shardPromise;
+  if (!shard || typeof shard !== "object") return null;
+  const records = shard.records && typeof shard.records === "object" ? shard.records : shard;
+  const entry = records[normalized] || null;
+  return entry ? { taxId: normalized, ...entry } : null;
+}
+
+export function clearRegistrationCache() {
+  registrationCache.clear();
+}
+

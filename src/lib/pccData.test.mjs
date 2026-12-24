@@ -1,11 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { gzipSync } from "node:zlib";
 import {
+  clearRegistrationCache,
+  computeCompanyAgeYears,
   computeYearWindowStats,
+  fetchCompanyRegistration,
   filterOpenTenders,
   filterTenders,
   formatCompactMoney,
   formatDate,
+  normalizeTaxId,
   parseJsonl,
   shardForCompanyKey,
   tendersToCsv,
@@ -100,3 +105,44 @@ test("format helpers format dates and compact currency", () => {
   assert.equal(formatCompactMoney(43582720), "4,358 萬");
   assert.equal(formatCompactMoney(125000000), "1.25 億");
 });
+
+test("normalizeTaxId, computeCompanyAgeYears, and fetchCompanyRegistration work and fail safely", async () => {
+  assert.equal(normalizeTaxId("5"), "00000005");
+  assert.equal(normalizeTaxId("89814985"), "89814985");
+  assert.equal(normalizeTaxId("bad-id"), null);
+
+  const age = computeCompanyAgeYears("2025-12-20", new Date("2026-12-24T00:00:00Z"));
+  assert.ok(age >= 1.0 && age <= 1.1);
+
+  clearRegistrationCache();
+  const payload = {
+    prefix: "898",
+    records: {
+      "89814985": {
+        name: "北昇營造股份有限公司",
+        status: "核准設立",
+        founded: "1996-05-12",
+        capital: 25000000,
+        tax_industries: ["住宅及大樓開發租售業"],
+      },
+    },
+  };
+  const gz = gzipSync(JSON.stringify(payload));
+  let hitUrl = "";
+  const rec = await fetchCompanyRegistration("89814985", {
+    fetchImpl: async (url) => {
+      hitUrl = url;
+      return new Response(gz, { status: 200, headers: { "content-type": "application/gzip" } });
+    },
+  });
+  assert.match(hitUrl, /\/by_prefix\/898\.json\.gz$/);
+  assert.equal(rec.status, "核准設立");
+  assert.equal(rec.capital, 25000000);
+
+  const missing = await fetchCompanyRegistration("99912345", {
+    noCache: true,
+    fetchImpl: async () => new Response("Not Found", { status: 404 }),
+  });
+  assert.equal(missing, null);
+});
+

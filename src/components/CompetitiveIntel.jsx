@@ -16,8 +16,10 @@ import {
   TrendingUp,
 } from "lucide-react";
 import {
+  computeCompanyAgeYears,
   computeYearWindowStats,
   fetchCompanyProfile,
+  fetchCompanyRegistration,
   fetchSearchIndex,
   formatCompactMoney,
   formatDate,
@@ -83,9 +85,30 @@ export default function CompetitiveIntel({
   const [profile, setProfile] = useState(null);
   const [profileLoading, setProfileLoading] = useState(false);
   const [profileError, setProfileError] = useState("");
+  const [registration, setRegistration] = useState(null);
   const [yearWindow, setYearWindow] = useState(null);
   const [activeSection, setActiveSection] = useState("rivals");
   const [expandedRivalKey, setExpandedRivalKey] = useState(null);
+
+  useEffect(() => {
+    const taxId = profile?.id;
+    if (!taxId) {
+      setRegistration(null);
+      return;
+    }
+    let cancelled = false;
+    setRegistration(null);
+    fetchCompanyRegistration(taxId)
+      .then((reg) => {
+        if (!cancelled) setRegistration(reg);
+      })
+      .catch(() => {
+        if (!cancelled) setRegistration(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [profile?.id]);
 
   useEffect(() => {
     let cancelled = false;
@@ -324,7 +347,51 @@ export default function CompetitiveIntel({
                   <span className="rounded-lg bg-blue-50 px-2 py-0.5 font-mono text-xs text-blue-700">
                     Shard #{profile.shard}
                   </span>
+                  {registration?.status && (
+                    <span
+                      className={`rounded-lg px-2 py-0.5 text-xs font-semibold ring-1 ${
+                        /解散|廢止|撤銷|歇業|停業/.test(registration.status)
+                          ? "bg-rose-50 text-rose-700 ring-rose-200"
+                          : "bg-emerald-50 text-emerald-700 ring-emerald-200"
+                      }`}
+                    >
+                      {registration.status}
+                    </span>
+                  )}
+                  {(() => {
+                    const ageYears = computeCompanyAgeYears(registration?.founded);
+                    if (ageYears === null || ageYears >= 1) return null;
+                    return (
+                      <span className="inline-flex items-center gap-1 rounded-lg bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-800 ring-1 ring-amber-200">
+                        <AlertTriangle className="h-3 w-3" />
+                        新設未滿 1 年 ({ageYears} 年)
+                      </span>
+                    );
+                  })()}
                 </div>
+                {registration && (
+                  <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
+                    {registration.founded && (
+                      <span>
+                        設立：{registration.founded}
+                        {computeCompanyAgeYears(registration.founded) !== null
+                          ? `（成立 ${computeCompanyAgeYears(registration.founded)} 年）`
+                          : ""}
+                      </span>
+                    )}
+                    {registration.capital ? (
+                      <span>
+                        登記資本：NT$ {formatMoney(registration.capital)}
+                      </span>
+                    ) : null}
+                    {registration.rep && <span>代表人：{registration.rep}</span>}
+                    {Array.isArray(registration.tax_industries) && registration.tax_industries.length > 0 && (
+                      <span className="text-slate-500">
+                        稅籍營業：{registration.tax_industries.slice(0, 2).join("、")}
+                      </span>
+                    )}
+                  </div>
+                )}
                 <p className="mt-1 text-xs text-slate-500">
                   含同場競標對手 {rivals.length} 家 · 主要服務機關 {topAgencies.length} 個 ·{" "}
                   註：政府採購網不公開未得標廠商報價金額，故「差多少」僅於公開決標與底價時比對底價落點，未得標案件可檢視得標對手、原因及評選分數。
