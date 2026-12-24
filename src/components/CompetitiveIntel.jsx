@@ -24,6 +24,7 @@ import {
   formatCompactMoney,
   formatDate,
   formatMoney,
+  normalizeTaxId,
   shardForCompanyKey,
 } from "../lib/pccData.js";
 
@@ -86,29 +87,40 @@ export default function CompetitiveIntel({
   const [profileLoading, setProfileLoading] = useState(false);
   const [profileError, setProfileError] = useState("");
   const [registration, setRegistration] = useState(null);
+  const [registrationLoading, setRegistrationLoading] = useState(false);
   const [yearWindow, setYearWindow] = useState(null);
   const [activeSection, setActiveSection] = useState("rivals");
   const [expandedRivalKey, setExpandedRivalKey] = useState(null);
 
+  const selectedTaxCandidate =
+    selectedCompanyKey && !String(selectedCompanyKey).startsWith("NAME:") && /^\d{1,8}$/.test(String(selectedCompanyKey).trim())
+      ? normalizeTaxId(selectedCompanyKey)
+      : null;
+  const targetTaxId = normalizeTaxId(profile?.id) || selectedTaxCandidate;
+
   useEffect(() => {
-    const taxId = profile?.id;
-    if (!taxId) {
+    if (!targetTaxId) {
       setRegistration(null);
+      setRegistrationLoading(false);
       return;
     }
     let cancelled = false;
     setRegistration(null);
-    fetchCompanyRegistration(taxId)
+    setRegistrationLoading(true);
+    fetchCompanyRegistration(targetTaxId)
       .then((reg) => {
         if (!cancelled) setRegistration(reg);
       })
       .catch(() => {
         if (!cancelled) setRegistration(null);
+      })
+      .finally(() => {
+        if (!cancelled) setRegistrationLoading(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [profile?.id]);
+  }, [targetTaxId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -246,15 +258,31 @@ export default function CompetitiveIntel({
           </div>
         </div>
 
-        <div className="relative mt-3">
-          <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-          <input
-            type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="輸入公司名稱或 8 碼統一編號，例如：中華電信、89814985..."
-            className="w-full rounded-xl border border-slate-300 py-2.5 pl-9 pr-4 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
-          />
+        <div className="relative mt-3 flex gap-2">
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+            <input
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && /^\d{8}$/.test(query.trim())) {
+                  onSelectCompany(query.trim());
+                }
+              }}
+              placeholder="輸入公司名稱或 8 碼統一編號，例如：中華電信、30922431..."
+              className="w-full rounded-xl border border-slate-300 py-2.5 pl-9 pr-4 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+            />
+          </div>
+          {/^\d{8}$/.test(query.trim()) && (
+            <button
+              type="button"
+              onClick={() => onSelectCompany(query.trim())}
+              className="shrink-0 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-blue-700"
+            >
+              直接查統編 {query.trim()}
+            </button>
+          )}
         </div>
 
         {indexError && (
@@ -266,7 +294,22 @@ export default function CompetitiveIntel({
           {indexLoading ? (
             <div className="p-6 text-center text-xs text-slate-500">載入廠商索引中...</div>
           ) : filteredList.length === 0 ? (
-            <div className="p-6 text-center text-xs text-slate-500">找不到符合「{query}」的廠商</div>
+            <div className="space-y-2.5 p-6 text-center text-xs text-slate-500">
+              <div>找不到符合「{query}」的廠商（目前決標索引區間：
+                {intelSummary?.date_range?.from ? formatDate(intelSummary.date_range.from) : "近期"} ～{" "}
+                {intelSummary?.date_range?.to ? formatDate(intelSummary.date_range.to) : "最新"}）
+              </div>
+              {/^\d{8}$/.test(query.trim()) && (
+                <button
+                  type="button"
+                  onClick={() => onSelectCompany(query.trim())}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 ring-1 ring-blue-200 hover:bg-blue-100"
+                >
+                  <Building2 className="h-3.5 w-3.5" />
+                  以統編 {query.trim()} 查詢公司登記與標案紀錄
+                </button>
+              )}
+            </div>
           ) : (
             <table className="w-full text-left text-xs">
               <thead className="sticky top-0 bg-slate-50 text-slate-500">
@@ -322,8 +365,163 @@ export default function CompetitiveIntel({
       )}
 
       {!profileLoading && profileError && (
-        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-800">
-          {profileError}
+        <div className="space-y-4">
+          <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+            <div className="font-semibold">
+              {registration
+                ? `「${registration.name}」（統編 ${registration.taxId}）於目前標案統計區間內尚無直接投標／決標紀錄`
+                : profileError}
+            </div>
+            <p className="mt-1 text-xs text-amber-800/90">
+              目前標案統計區間為{" "}
+              <span className="font-mono font-semibold">
+                {intelSummary?.date_range?.from ? formatDate(intelSummary.date_range.from) : "近期"}
+              </span>{" "}
+              ～{" "}
+              <span className="font-mono font-semibold">
+                {intelSummary?.date_range?.to ? formatDate(intelSummary.date_range.to) : "最新"}
+              </span>
+              {intelSummary?.date_range?.total_dates ? `（共 ${intelSummary.date_range.total_dates} 天）` : ""}
+              ；2026 年度歷史標案正持續排程自動回補中，部分廠商亦可能由經銷商投標而未直接列於決標名單。
+            </p>
+          </div>
+
+          {registrationLoading && (
+            <div className="rounded-2xl border border-slate-200 bg-white p-6 text-center text-xs text-slate-500">
+              正在查詢經濟部／財政部公司登記與稅籍檔案…
+            </div>
+          )}
+
+          {registration && (
+            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-xl font-extrabold text-slate-900">{registration.name}</h2>
+                    <span className="rounded-lg bg-slate-900 px-2.5 py-0.5 font-mono text-xs font-semibold text-white">
+                      統編 {registration.taxId}
+                    </span>
+                    {registration.status && (
+                      <span
+                        className={`rounded-lg px-2 py-0.5 text-xs font-semibold ring-1 ${
+                          /解散|廢止|撤銷|歇業|停業/.test(registration.status)
+                            ? "bg-rose-50 text-rose-700 ring-rose-200"
+                            : "bg-emerald-50 text-emerald-700 ring-emerald-200"
+                        }`}
+                      >
+                        {registration.status}
+                      </span>
+                    )}
+                    {registration.org_type && (
+                      <span className="rounded-lg bg-slate-100 px-2 py-0.5 text-xs text-slate-700">
+                        {registration.org_type}
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
+                    {registration.founded && (
+                      <span>
+                        核准設立：{registration.founded}
+                        {computeCompanyAgeYears(registration.founded) !== null
+                          ? `（成立 ${computeCompanyAgeYears(registration.founded)} 年）`
+                          : ""}
+                      </span>
+                    )}
+                    {registration.updated && <span>最後核准變更：{registration.updated}</span>}
+                    {registration.authority && <span>登記機關：{registration.authority}</span>}
+                    {registration.rep && <span>代表人：{registration.rep}</span>}
+                  </div>
+                  {registration.addr && (
+                    <div className="mt-1 text-xs text-slate-500">地址：{registration.addr}</div>
+                  )}
+                </div>
+
+                <a
+                  href={companyNetworkUrl(registration.taxId, registration.name)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+                >
+                  <Network className="h-3.5 w-3.5" />
+                  公司關係圖
+                  <ArrowUpRight className="h-3.5 w-3.5" />
+                </a>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+                  <div className="text-xs font-semibold text-slate-500">資本總額</div>
+                  <div className="mt-1 text-lg font-bold text-slate-900">
+                    {registration.capital ? formatCompactMoney(registration.capital) : "未公開"}
+                  </div>
+                  {registration.capital ? (
+                    <div className="font-mono text-[11px] text-slate-500">
+                      NT$ {formatMoney(registration.capital)}
+                    </div>
+                  ) : null}
+                </div>
+                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+                  <div className="text-xs font-semibold text-slate-500">實收資本額</div>
+                  <div className="mt-1 text-lg font-bold text-slate-900">
+                    {registration.paid_in_capital ? formatCompactMoney(registration.paid_in_capital) : "-"}
+                  </div>
+                  {registration.paid_in_capital ? (
+                    <div className="font-mono text-[11px] text-slate-500">
+                      NT$ {formatMoney(registration.paid_in_capital)}
+                    </div>
+                  ) : null}
+                </div>
+                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+                  <div className="text-xs font-semibold text-slate-500">統一發票使用註記</div>
+                  <div className="mt-1 text-lg font-bold text-slate-900">
+                    {registration.use_invoice === true ? "使用統一發票" : registration.use_invoice === false ? "免用統一發票" : "-"}
+                  </div>
+                </div>
+              </div>
+
+              {Array.isArray(registration.tax_industries) && registration.tax_industries.length > 0 && (
+                <div>
+                  <div className="mb-1.5 text-xs font-semibold text-slate-500">財政部稅籍營業項目</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {registration.tax_industries.map((item, idx) => (
+                      <span
+                        key={`${item}-${idx}`}
+                        className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs text-slate-700"
+                      >
+                        {item}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {Array.isArray(registration.directors) && registration.directors.length > 0 && (
+                <div>
+                  <div className="mb-1.5 text-xs font-semibold text-slate-500">
+                    主要董監事（{registration.directors.length} 位）
+                  </div>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                    {registration.directors.slice(0, 8).map((d, idx) => (
+                      <div
+                        key={`${d.name || idx}-${idx}`}
+                        className="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50/60 px-3 py-1.5 text-xs"
+                      >
+                        <span className="truncate font-medium text-slate-800">
+                          {d.title ? `${d.title} ` : ""}
+                          {d.name}
+                        </span>
+                        {d.shares !== undefined && d.shares !== null && (
+                          <span className="ml-2 shrink-0 font-mono text-slate-500">
+                            {Number(d.shares).toLocaleString("zh-TW")} 股
+                          </span>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </section>
+          )}
         </div>
       )}
 
