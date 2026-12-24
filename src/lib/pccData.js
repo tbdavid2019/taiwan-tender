@@ -205,6 +205,79 @@ export function tendersToCsv(records) {
   return "\uFEFF" + lines.join("\r\n");
 }
 
+export async function fetchOpenTenders() {
+  const url = `${getDataBase()}/intel/open_tenders.json.gz`;
+  if (memoryCache.has(url)) return memoryCache.get(url);
+  const res = await fetch(url);
+  if (!res.ok) {
+    throw new Error(`無法載入招標公告清單（HTTP ${res.status}）`);
+  }
+  const text = await gunzipText(res);
+  const payload = JSON.parse(text);
+  memoryCache.set(url, payload);
+  return payload;
+}
+
+export function filterOpenTenders(items, filters) {
+  const {
+    category = "不限",
+    typeGroup = "全部",
+    minBudget = 0,
+    keyword = "",
+    unitName = "",
+    subCategory = "",
+    sortBy = "date_desc",
+  } = filters || {};
+
+  const kw = keyword.trim().toLowerCase();
+  const uQ = unitName.trim().toLowerCase();
+  const subQ = subCategory.trim().toLowerCase();
+  const minB = Number(minBudget) || 0;
+
+  const filtered = (items || []).filter((item) => {
+    if (category !== "不限" && item.category !== category) return false;
+    const t = String(item.type || "");
+    if (typeGroup === "公開招標" && !t.includes("公開招標")) return false;
+    if (typeGroup === "公開取得" && !t.includes("公開取得")) return false;
+    if (typeGroup === "限制性招標" && !t.includes("限制性招標")) return false;
+    if (typeGroup === "更正公告" && !t.includes("更正")) return false;
+    if (typeGroup === "徵求/閱覽" && !t.includes("徵求") && !t.includes("閱覽")) return false;
+    if (minB > 0 && Number(item.budget_amount || 0) < minB) return false;
+    if (
+      uQ &&
+      !String(item.unit_name || "").toLowerCase().includes(uQ) &&
+      !String(item.dept_name || "").toLowerCase().includes(uQ) &&
+      !String(item.unit_id || "").toLowerCase().includes(uQ)
+    ) {
+      return false;
+    }
+    if (subQ && !String(item.category_raw || "").toLowerCase().includes(subQ)) return false;
+    if (
+      kw &&
+      !String(item.title || "").toLowerCase().includes(kw) &&
+      !String(item.job_number || "").toLowerCase().includes(kw) &&
+      !String(item.unit_name || "").toLowerCase().includes(kw)
+    ) {
+      return false;
+    }
+    return true;
+  });
+
+  if (sortBy === "budget_desc") {
+    return [...filtered].sort(
+      (a, b) => Number(b.budget_amount || 0) - Number(a.budget_amount || 0) || String(b.date || "").localeCompare(String(a.date || "")),
+    );
+  }
+  if (sortBy === "budget_asc") {
+    return [...filtered].sort(
+      (a, b) => Number(a.budget_amount || 0) - Number(b.budget_amount || 0) || String(b.date || "").localeCompare(String(a.date || "")),
+    );
+  }
+  return [...filtered].sort(
+    (a, b) => String(b.date || "").localeCompare(String(a.date || "")) || Number(b.budget_amount || 0) - Number(a.budget_amount || 0),
+  );
+}
+
 export function computeYearWindowStats(profile, yearsBack, referenceYear) {
   if (!profile) return null;
   const yearly = profile.yearly || {};

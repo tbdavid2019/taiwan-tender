@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   computeYearWindowStats,
+  filterOpenTenders,
   filterTenders,
   formatCompactMoney,
   formatDate,
@@ -47,6 +48,20 @@ test("filterTenders filters by category, title, and bidder company", () => {
   const hit = filterTenders(sample, { category: "工程類", company: "89814985" });
   assert.equal(hit.length, 1);
   assert.equal(hit[0].job_number, "111506");
+});
+
+test("filterOpenTenders filters solicitations by budget, typeGroup, keyword and sorts", () => {
+  const sample = [
+    { date: "20261221", type: "公開招標公告", category: "財物類", category_raw: "財物類452-計算機", unit_name: "朝陽大學", title: "資安軟體採購", budget_amount: 12000000 },
+    { date: "20261223", type: "公開取得報價單或企劃書公告", category: "勞務類", category_raw: "勞務類842", unit_name: "經濟部", title: "網站維護", budget_amount: 800000 },
+    { date: "20261222", type: "公開招標公告", category: "工程類", category_raw: "工程類5131", unit_name: "公路局", title: "道路補強工程", budget_amount: 45000000 },
+  ];
+  const hit = filterOpenTenders(sample, { typeGroup: "公開招標", minBudget: 10000000, sortBy: "budget_desc" });
+  assert.equal(hit.length, 2);
+  assert.equal(hit[0].budget_amount, 45000000);
+  const kwHit = filterOpenTenders(sample, { keyword: "資安" });
+  assert.equal(kwHit.length, 1);
+  assert.equal(kwHit[0].unit_name, "朝陽大學");
 });
 
 test("tendersToCsv prefixes UTF-8 BOM and escapes commas/quotes", () => {

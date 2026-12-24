@@ -1,19 +1,21 @@
 import React, { useEffect, useState } from "react";
-import { Database, ExternalLink, FileSpreadsheet, Landmark, Swords } from "lucide-react";
+import { Database, ExternalLink, FileSpreadsheet, Landmark, Megaphone, Swords } from "lucide-react";
+import BiddingExplorer from "./components/BiddingExplorer.jsx";
 import TendersExplorer from "./components/TendersExplorer.jsx";
 import CompetitiveIntel from "./components/CompetitiveIntel.jsx";
 import { fetchIntelSummary, fetchManifest, formatDate, shardForCompanyKey } from "./lib/pccData.js";
 
 function readInitialUrlState() {
   if (typeof window === "undefined") {
-    return { tab: "tenders", date: "", company: "" };
+    return { tab: "bidding", date: "", company: "" };
   }
   const params = new URLSearchParams(window.location.search);
   const company = params.get("company") || "";
-  const tab = params.get("tab") || (company ? "intel" : "tenders");
+  const rawTab = params.get("tab") || (company ? "intel" : "bidding");
+  const validTab = ["bidding", "tenders", "intel"].includes(rawTab) ? rawTab : "bidding";
   const date = params.get("date") || "";
   return {
-    tab: tab === "intel" ? "intel" : "tenders",
+    tab: validTab,
     date,
     company,
   };
@@ -74,6 +76,12 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
+  const handleOpenDateTenders = (ymd) => {
+    if (ymd) setSelectedDate(String(ymd));
+    setTab("tenders");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
       {/* Top Navbar */}
@@ -104,7 +112,28 @@ export default function App() {
             </div>
           </div>
 
-          <nav className="flex items-center gap-2">
+          <nav className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setTab("bidding")}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-bold transition ${
+                tab === "bidding"
+                  ? "bg-blue-600 text-white shadow-sm"
+                  : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+              }`}
+            >
+              <Megaphone className="h-4 w-4" />
+              招標公告
+              {intelSummary?.open_tenders_count > 0 && (
+                <span
+                  className={`rounded-full px-1.5 py-0.5 font-mono text-[11px] ${
+                    tab === "bidding" ? "bg-blue-500 text-white" : "bg-white text-slate-600"
+                  }`}
+                >
+                  {intelSummary.open_tenders_count.toLocaleString("zh-TW")}
+                </span>
+              )}
+            </button>
             <button
               type="button"
               onClick={() => setTab("tenders")}
@@ -141,7 +170,9 @@ export default function App() {
           </div>
         )}
 
-        {tab === "tenders" ? (
+        {tab === "bidding" ? (
+          <BiddingExplorer onOpenDateTenders={handleOpenDateTenders} />
+        ) : tab === "tenders" ? (
           <TendersExplorer
             manifest={manifest}
             selectedDate={selectedDate}
