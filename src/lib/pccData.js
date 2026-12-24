@@ -1,0 +1,242 @@
+export const DEFAULT_DATA_BASE =
+  "https://raw.githubusercontent.com/tbdavid2019/pcc-actions-probe/main/data";
+
+export function getDataBase() {
+  if (typeof window !== "undefined") {
+    const params = new URLSearchParams(window.location.search);
+    const custom = params.get("dataBase");
+    if (custom && /^https?:\/\//i.test(custom)) {
+      return custom.replace(/\/+$/, "");
+    }
+  }
+  return DEFAULT_DATA_BASE;
+}
+
+const memoryCache = new Map();
+
+async function fetchJson(url) {
+  if (memoryCache.has(url)) return memoryCache.get(url);
+  const res = await fetch(url);
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status} loading ${url}`);
+  }
+  const data = await res.json();
+  memoryCache.set(url, data);
+  return data;
+}
+
+export async function gunzipText(response) {
+  if (!response.body || typeof DecompressionStream === "undefined") {
+    throw new Error("瀏覽器不支援 DecompressionStream('gzip')，請使用新版 Chrome / Firefox / Safari");
+  }
+  const ds = new DecompressionStream("gzip");
+  const decompressedStream = response.body.pipeThrough(ds);
+  return new Response(decompressedStream).text();
+}
+
+export function parseJsonl(text) {
+  const rows = [];
+  for (const line of text.split("\n")) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    try {
+      rows.push(JSON.parse(trimmed));
+    } catch {
+      // ignore malformed trailing line
+    }
+  }
+  return rows;
+}
+
+export async function fetchManifest() {
+  return fetchJson(`${getDataBase()}/manifest.json`);
+}
+
+export async function fetchDailyTenders(ymd) {
+  const year = String(ymd).slice(0, 4);
+  const url = `${getDataBase()}/tenders/${year}/${ymd}.jsonl.gz`;
+  if (memoryCache.has(url)) return memoryCache.get(url);
+  const res = await fetch(url);
+  if (!res.ok) {
+    throw new Error(`無法載入 ${ymd} 標案資料（HTTP ${res.status}）`);
+  }
+  const text = await gunzipText(res);
+  const rows = parseJsonl(text);
+  memoryCache.set(url, rows);
+  return rows;
+}
+
+export async function fetchIntelSummary() {
+  return fetchJson(`${getDataBase()}/intel/summary.json`);
+}
+
+export async function fetchSearchIndex() {
+  return fetchJson(`${getDataBase()}/intel/search_index.json`);
+}
+
+export function shardForCompanyKey(key) {
+  const s = String(key || "").trim();
+  const match = s.match(/^(\d{2})\d{6}$/);
+  return match ? match[1] : "other";
+}
+
+export async function fetchCompanyProfile(companyKey, explicitShard) {
+  const shard = explicitShard || shardForCompanyKey(companyKey);
+  const url = `${getDataBase()}/intel/by_id/${shard}.json`;
+  const shardPayload = await fetchJson(url);
+  const profile = shardPayload?.data?.[companyKey] || null;
+  return profile;
+}
+
+export function formatMoney(value) {
+  if (value === null || value === undefined || value === "") return "-";
+  const num = Number(value);
+  if (!Number.isFinite(num)) return "-";
+  return num.toLocaleString("zh-TW");
+}
+
+export function formatCompactMoney(value) {
+  if (value === null || value === undefined) return "-";
+  const num = Number(value);
+  if (!Number.isFinite(num)) return "-";
+  if (num >= 100_000_000) return `${(num / 100_000_000).toFixed(2)} 億`;
+  if (num >= 10_000) return `${Math.round(num / 10_000).toLocaleString("zh-TW")} 萬`;
+  return `${num.toLocaleString("zh-TW")} 元`;
+}
+
+export function formatDate(ymd) {
+  const s = String(ymd || "");
+  if (s.length !== 8) return s;
+  return `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}`;
+}
+
+export function filterTenders(records, filters) {
+  const {
+    category = "不限",
+    type = "不限",
+    awardMethod = "不限",
+    unitName = "",
+    unitId = "",
+    jobNumber = "",
+    title = "",
+    company = "",
+  } = filters || {};
+
+  const uName = unitName.trim().toLowerCase();
+  const uId = unitId.trim().toLowerCase();
+  const jNum = jobNumber.trim().toLowerCase();
+  const tQ = title.trim().toLowerCase();
+  const cQ = company.trim().toLowerCase();
+
+  return records.filter((item) => {
+    if (category !== "不限" && item.category !== category) return false;
+    if (type !== "不限" && item.type !== type) return false;
+    if (awardMethod !== "不限" && item.award_method !== awardMethod) return false;
+    if (uName && !String(item.unit_name || "").toLowerCase().includes(uName) && !String(item.dept_name || "").toLowerCase().includes(uName)) {
+      return false;
+    }
+    if (uId && !String(item.unit_id || "").toLowerCase().includes(uId)) return false;
+    if (jNum && !String(item.job_number || "").toLowerCase().includes(jNum)) return false;
+    if (tQ && !String(item.title || "").toLowerCase().includes(tQ)) return false;
+    if (cQ) {
+      const list = Array.isArray(item.bidders) && item.bidders.length > 0 ? item.bidders : item.winners || [];
+      const hit = list.some(
+        (b) =>
+          String(b.company_name || "").toLowerCase().includes(cQ) ||
+          String(b.company_id || "").toLowerCase().includes(cQ),
+      );
+      if (!hit) return false;
+    }
+    return true;
+  });
+}
+
+export function tendersToCsv(records) {
+  const headers = [
+    "日期",
+    "公告類型",
+    "採購性質",
+    "決標方式",
+    "機關代碼",
+    "機關名稱",
+    "單位名稱",
+    "標案案號",
+    "標案名稱",
+    "預算金額",
+    "底價金額",
+    "決標金額",
+    "投標家數",
+    "得標廠商",
+    "原始連結",
+  ];
+
+  const escapeCell = (val) => {
+    const s = val === null || val === undefined ? "" : String(val);
+    if (/[",\n\r]/.test(s)) {
+      return `"${s.replaceAll('"', '""')}"`;
+    }
+    return s;
+  };
+
+  const lines = [headers.map(escapeCell).join(",")];
+  for (const r of records) {
+    const winnersText = (r.winners || [])
+      .map((w) => (w.company_id ? `${w.company_name}(${w.company_id})` : w.company_name))
+      .join(" / ");
+    const row = [
+      formatDate(r.date),
+      r.type || "",
+      r.category || "",
+      r.award_method || "",
+      r.unit_id || "",
+      r.unit_name || "",
+      r.dept_name || "",
+      r.job_number || "",
+      r.title || "",
+      r.budget_amount ?? "",
+      r.bottom_price ?? "",
+      r.award_amount ?? "",
+      r.bidder_count ?? "",
+      winnersText,
+      r.source_url || "",
+    ];
+    lines.push(row.map(escapeCell).join(","));
+  }
+  return "\uFEFF" + lines.join("\r\n");
+}
+
+export function computeYearWindowStats(profile, yearsBack, referenceYear) {
+  if (!profile) return null;
+  const yearly = profile.yearly || {};
+  const years = Object.keys(yearly).sort((a, b) => b.localeCompare(a));
+  const maxYear = referenceYear || (years.length ? Number(years[0]) : new Date().getFullYear());
+  const minYear = yearsBack ? maxYear - yearsBack + 1 : 0;
+
+  let awardTenders = 0;
+  let wins = 0;
+  let losses = 0;
+  let awardAmount = 0;
+  const includedYears = [];
+
+  for (const y of years) {
+    const yNum = Number(y);
+    if (yNum >= minYear && yNum <= maxYear) {
+      includedYears.push(y);
+      const bucket = yearly[y];
+      awardTenders += bucket.award_tenders || 0;
+      wins += bucket.wins || 0;
+      losses += bucket.losses || 0;
+      awardAmount += bucket.award_amount || 0;
+    }
+  }
+
+  const decided = wins + losses;
+  return {
+    includedYears,
+    award_tenders: awardTenders,
+    wins,
+    losses,
+    win_rate: decided > 0 ? Number(((wins / decided) * 100).toFixed(1)) : 0,
+    total_award_amount: awardAmount,
+  };
+}

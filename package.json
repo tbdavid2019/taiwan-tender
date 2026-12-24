@@ -1,0 +1,31 @@
+{
+  "name": "taiwan-tender",
+  "version": "2.0.0",
+  "type": "module",
+  "description": "台灣政府標案查詢與廠商競爭情報分析（GitHub Pages 靜態版，資料源自動累積自 pcc-actions-probe）",
+  "private": false,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tbdavid2019/taiwan-tender.git"
+  },
+  "homepage": "https://tbdavid2019.github.io/taiwan-tender/",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "test": "node --test src/lib/*.test.mjs",
+    "preview": "vite preview",
+    "deploy": "gh-pages -d dist --dotfiles"
+  },
+  "dependencies": {
+    "lucide-react": "^0.511.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.8",
+    "@vitejs/plugin-react": "^4.5.2",
+    "gh-pages": "^6.3.0",
+    "tailwindcss": "^4.1.8",
+    "vite": "^6.3.5"
+  }
+}

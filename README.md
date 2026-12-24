@@ -1,84 +1,43 @@
 ---
-title: Taiwan Tender
-emoji: 🦀
-colorFrom: yellow
-colorTo: purple
+title: Taiwan Tender Explorer
+emoji: 🏛️
+colorFrom: blue
+colorTo: indigo
 sdk: gradio
-sdk_version: 5.8.0
 app_file: app.py
 pinned: false
-short_description: 台灣政府標案查詢
 ---
 
-Check out the configuration reference at https://huggingface.co/docs/hub/spaces-config-reference
+# 台灣政府標案查詢與廠商競爭情報 (`taiwan-tender`)
 
+已升級為 **GitHub Pages 純前端靜態網站**（Vite + React 19 + Tailwind CSS v4），即時讀取 [`tbdavid2019/pcc-actions-probe`](https://github.com/tbdavid2019/pcc-actions-probe) 每日自動累積的標案資料庫與分片競爭情報索引。
 
----
+- **線上網址**：https://tbdavid2019.github.io/taiwan-tender/
+- **關聯專案**：[台灣公司關係圖 (`taiwan-company-network`)](https://taiwan-company-network.david888.com/)
 
-# 台灣政府招標查詢工具
+## 主要功能
 
-## 簡介
-「台灣政府招標查詢工具」是一個基於 Gradio 的輕量化網頁應用，提供使用者查詢台灣政府招標公告的便利功能。用戶可以依日期、採購性質、招標方式及相關關鍵字進行篩選，並支持將查詢結果導出為 CSV 文件。
+1. **每日標案查詢**：
+   - 直接在瀏覽器解壓 `.jsonl.gz` 每日標案清單，無需後端伺服器。
+   - 支援採購性質（工程／財物／勞務）、公告類型、決標方式、機關名稱、機關代碼、標案案號、標案名稱、投標／得標廠商關鍵字篩選與 UTF-8 BOM CSV 匯出。
+   - 點擊任意得標或未得標廠商膠囊，立即切換至該廠商的勝率與競爭情報。
+2. **廠商勝率與競爭情報（競爭情報）**：
+   - 按 8 碼統一編號前兩碼分片（`data/intel/by_id/<00..99|other>.json`），支援全期與近 1 / 3 / 5 年勝率切換。
+   - 統計 **得標率**、**單一投標率**、**累計得標金額**、**得標平均底價落點**、**主要客戶機關**、**同場競標對手榜（逐案交手明細與各機關勝負分布）**，以及 **近期未得標明細（輸給誰、未得標原因、評選分數）**。
 
-## 功能特色
-- **跨日期查詢**：可選擇指定日期進行查詢，或默認使用當日。
-- **多條件篩選**：支援依據「採購性質」、「招標方式」、「機關名稱」、「機關代碼」、「標案案號」及「標案名稱」進行篩選。
-- **點擊開啟連結**：查詢結果中的「標案名稱」為可點擊超連結，直接跳轉至標案的詳細頁面。
-- **導出 CSV**：支持將查詢結果導出為 CSV 文件，方便後續分析與存檔。
+## 本地開發與測試
 
-## 使用方法
-1. 克隆本項目：
-   ```bash
-   git clone https://github.com/tbdavid2019/taiwan-tender.git
-   cd taiwan-tender
-   ```
-
-2.	安裝必要依賴：
-    ```
-    pip install -r requirements.txt
-    ```
-
-3.	啟動應用：
-    ```
-    python app.py
-    ```
-
-4.	打開本地瀏覽器訪問 http://127.0.0.1:7860，即可使用本工具。
-
-
-
----
-Taiwan Government Tender Query Tool
-
-Introduction
-
-The “Taiwan Government Tender Query Tool” is a lightweight web application built with Gradio. It allows users to search for government tender announcements in Taiwan based on specific criteria such as date, procurement category, and tendering method. The tool also supports exporting query results as CSV files.
-
-Features
-	•	Cross-Date Search: Choose specific dates for querying or default to the current day.
-	•	Advanced Filtering: Filter results by “Procurement Category,” “Tendering Method,” “Agency Name,” “Agency Code,” “Tender ID,” or “Tender Name.”
-	•	Clickable Links: The “Tender Name” in the results is a clickable link that redirects to the detailed tender page.
-	•	CSV Export: Export query results as CSV files for further analysis and record-keeping.
-
-Usage
-
-1.	Clone this repository:
-```
-git clone https://github.com/tbdavid2019/taiwan-tender.git
-cd taiwan-tender
+```bash
+npm install
+npm test
+npm run dev
+npm run build
 ```
 
-2.	Install dependencies:
+## 舊版 Python Gradio App
 
-```
-pip install -r requirements.txt
-```
+原 Hugging Face Spaces 時期的 Python Gradio 介面保留於 [`app.py`](./app.py) 與 [`requirements.txt`](./requirements.txt) 供參考。
 
-3.	Launch the application:
+## 資料著作權聲明
 
-```
-python app.py
-```
-
-4.	Open your browser and visit http://127.0.0.1:7860 to start using the tool.
-
+本專案程式碼採開放原始碼釋出，標案資料內容版權歸屬行政院公共工程委員會「政府電子採購網」及各招標機關，部分欄位格式與解析規範參考 g0v / openfunltd `pcc.g0v.ronny.tw` 開放專案。

@@ -1,0 +1,87 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  computeYearWindowStats,
+  filterTenders,
+  formatCompactMoney,
+  formatDate,
+  parseJsonl,
+  shardForCompanyKey,
+  tendersToCsv,
+} from "./pccData.js";
+
+test("parseJsonl parses valid NDJSON lines", () => {
+  const rows = parseJsonl('{"a":1}\n\n{"a":2}\n');
+  assert.equal(rows.length, 2);
+  assert.equal(rows[1].a, 2);
+});
+
+test("shardForCompanyKey extracts 2-digit prefix or other", () => {
+  assert.equal(shardForCompanyKey("89814985"), "89");
+  assert.equal(shardForCompanyKey("NAME:外國廠商"), "other");
+});
+
+test("filterTenders filters by category, title, and bidder company", () => {
+  const sample = [
+    {
+      category: "工程類",
+      type: "決標公告",
+      award_method: "最低標",
+      unit_name: "新竹科學園區",
+      unit_id: "A.10",
+      job_number: "111506",
+      title: "新建遊戲區工程",
+      bidders: [{ company_id: "89814985", company_name: "北昇營造股份有限公司" }],
+    },
+    {
+      category: "勞務類",
+      type: "公開招標公告",
+      award_method: "最有利標",
+      unit_name: "朝陽科技大學",
+      unit_id: "3.10",
+      job_number: "211512",
+      title: "微軟校園授權軟體",
+      bidders: [],
+    },
+  ];
+  const hit = filterTenders(sample, { category: "工程類", company: "89814985" });
+  assert.equal(hit.length, 1);
+  assert.equal(hit[0].job_number, "111506");
+});
+
+test("tendersToCsv prefixes UTF-8 BOM and escapes commas/quotes", () => {
+  const csv = tendersToCsv([
+    {
+      date: "20261223",
+      type: "決標公告",
+      title: '測試"標案",第一期',
+      winners: [{ company_id: "89814985", company_name: "北昇營造" }],
+    },
+  ]);
+  assert.ok(csv.startsWith("\uFEFF"));
+  assert.ok(csv.includes('"測試""標案"",第一期"'));
+});
+
+test("computeYearWindowStats aggregates 1/3/5 year slices", () => {
+  const profile = {
+    yearly: {
+      2026: { award_tenders: 10, wins: 4, losses: 6, award_amount: 1000 },
+      2024: { award_tenders: 5, wins: 3, losses: 2, award_amount: 500 },
+      2020: { award_tenders: 8, wins: 8, losses: 0, award_amount: 800 },
+    },
+  };
+  const y1 = computeYearWindowStats(profile, 1, 2026);
+  assert.equal(y1.wins, 4);
+  assert.equal(y1.win_rate, 40);
+
+  const y3 = computeYearWindowStats(profile, 3, 2026);
+  assert.equal(y3.wins, 7);
+  assert.equal(y3.losses, 8);
+  assert.equal(y3.total_award_amount, 1500);
+});
+
+test("format helpers format dates and compact currency", () => {
+  assert.equal(formatDate("20261223"), "2026-12-23");
+  assert.equal(formatCompactMoney(43582720), "4,358 萬");
+  assert.equal(formatCompactMoney(125000000), "1.25 億");
+});
