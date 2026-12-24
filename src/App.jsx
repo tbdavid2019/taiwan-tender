@@ -200,11 +200,29 @@ export default function App() {
               rel="noreferrer"
               className="font-semibold text-slate-700 hover:underline"
             >
-              tbdavid2019/pcc-actions-probe
+              pcc-actions-probe
+            </a>
+            {" ＋ "}
+            <a
+              href="https://github.com/tbdavid2019/twcompany-actions-probe"
+              target="_blank"
+              rel="noreferrer"
+              className="font-semibold text-slate-700 hover:underline"
+            >
+              twcompany-actions-probe
             </a>{" "}
-            · 原始採購公告版權歸屬政府電子採購網及各招標機關，上游解析規範參考 openfunltd / g0v 開放標案專案。
+            · 原始採購公告與公司稅籍版權歸屬政府採購網、經濟部及財政部，解析規範參考 openfunltd / g0v 開放資料專案。
           </div>
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-4">
+            <a
+              href="https://david888.com/"
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-3 py-1 font-semibold text-blue-700 hover:bg-blue-100"
+            >
+              技術提供 david888.com
+              <ExternalLink className="h-3 w-3" />
+            </a>
             <a
               href="https://taiwan-company-network.david888.com/"
               target="_blank"
