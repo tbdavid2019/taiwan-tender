@@ -66,12 +66,38 @@ export async function fetchDailyTenders(ymd) {
   return rows;
 }
 
+async function fetchJsonOrGz(gzUrl, fallbackJsonUrl) {
+  if (memoryCache.has(gzUrl)) return memoryCache.get(gzUrl);
+  let res = await fetch(gzUrl);
+  if (res.status === 404 && fallbackJsonUrl) {
+    res = await fetch(fallbackJsonUrl);
+  }
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status} loading ${gzUrl}`);
+  }
+  const ctype = (res.headers?.get("content-type") || "").toLowerCase();
+  let data;
+  if (ctype.includes("application/json")) {
+    data = await res.json();
+  } else {
+    try {
+      const text = await gunzipText(res);
+      data = JSON.parse(text);
+    } catch {
+      data = JSON.parse(await res.text());
+    }
+  }
+  memoryCache.set(gzUrl, data);
+  return data;
+}
+
 export async function fetchIntelSummary() {
   return fetchJson(`${getDataBase()}/intel/summary.json`);
 }
 
 export async function fetchSearchIndex() {
-  return fetchJson(`${getDataBase()}/intel/search_index.json`);
+  const base = getDataBase();
+  return fetchJsonOrGz(`${base}/intel/search_index.json.gz`, `${base}/intel/search_index.json`);
 }
 
 export function shardForCompanyKey(key) {
@@ -82,8 +108,11 @@ export function shardForCompanyKey(key) {
 
 export async function fetchCompanyProfile(companyKey, explicitShard) {
   const shard = explicitShard || shardForCompanyKey(companyKey);
-  const url = `${getDataBase()}/intel/by_id/${shard}.json`;
-  const shardPayload = await fetchJson(url);
+  const base = getDataBase();
+  const shardPayload = await fetchJsonOrGz(
+    `${base}/intel/by_id/${shard}.json.gz`,
+    `${base}/intel/by_id/${shard}.json`,
+  );
   const profile = shardPayload?.data?.[companyKey] || null;
   return profile;
 }
