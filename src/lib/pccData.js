@@ -1,6 +1,9 @@
 export const DEFAULT_DATA_BASE =
   "https://raw.githubusercontent.com/tbdavid2019/pcc-actions-probe/main/data";
 
+export const DEFAULT_INTEL_BASE =
+  "https://raw.githubusercontent.com/tbdavid2019/pcc-actions-probe/intel-latest/data/intel";
+
 export function getDataBase() {
   if (typeof window !== "undefined") {
     const params = new URLSearchParams(window.location.search);
@@ -10,6 +13,21 @@ export function getDataBase() {
     }
   }
   return DEFAULT_DATA_BASE;
+}
+
+export function getIntelBase() {
+  if (typeof window !== "undefined") {
+    const params = new URLSearchParams(window.location.search);
+    const customIntel = params.get("intelBase");
+    if (customIntel && /^https?:\/\//i.test(customIntel)) {
+      return customIntel.replace(/\/+$/, "");
+    }
+    const customData = params.get("dataBase");
+    if (customData && /^https?:\/\//i.test(customData)) {
+      return `${customData.replace(/\/+$/, "")}/intel`;
+    }
+  }
+  return DEFAULT_INTEL_BASE;
 }
 
 const memoryCache = new Map();
@@ -92,12 +110,12 @@ async function fetchJsonOrGz(gzUrl, fallbackJsonUrl) {
 }
 
 export async function fetchIntelSummary() {
-  return fetchJson(`${getDataBase()}/intel/summary.json`);
+  return fetchJson(`${getIntelBase()}/summary.json`);
 }
 
 export async function fetchSearchIndex() {
-  const base = getDataBase();
-  return fetchJsonOrGz(`${base}/intel/search_index.json.gz`, `${base}/intel/search_index.json`);
+  const base = getIntelBase();
+  return fetchJsonOrGz(`${base}/search_index.json.gz`, `${base}/search_index.json`);
 }
 
 export function shardForCompanyKey(key) {
@@ -108,10 +126,10 @@ export function shardForCompanyKey(key) {
 
 export async function fetchCompanyProfile(companyKey, explicitShard) {
   const shard = explicitShard || shardForCompanyKey(companyKey);
-  const base = getDataBase();
+  const base = getIntelBase();
   const shardPayload = await fetchJsonOrGz(
-    `${base}/intel/by_id/${shard}.json.gz`,
-    `${base}/intel/by_id/${shard}.json`,
+    `${base}/by_id/${shard}.json.gz`,
+    `${base}/by_id/${shard}.json`,
   );
   const profile = shardPayload?.data?.[companyKey] || null;
   return profile;
@@ -235,7 +253,7 @@ export function tendersToCsv(records) {
 }
 
 export async function fetchOpenTenders() {
-  const url = `${getDataBase()}/intel/open_tenders.json.gz`;
+  const url = `${getIntelBase()}/open_tenders.json.gz`;
   if (memoryCache.has(url)) return memoryCache.get(url);
   const res = await fetch(url);
   if (!res.ok) {
