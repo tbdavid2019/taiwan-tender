@@ -27,6 +27,7 @@ import {
   normalizeTaxId,
   shardForCompanyKey,
 } from "../lib/pccData.js";
+import { useImeGuard } from "../lib/ime.js";
 
 const YEAR_WINDOWS = [
   { label: "全部累積", years: null },
@@ -80,6 +81,7 @@ export default function CompetitiveIntel({
   const [indexLoading, setIndexLoading] = useState(true);
   const [indexError, setIndexError] = useState("");
   const [query, setQuery] = useState("");
+  const ime = useImeGuard();
   const [minTendersOnly, setMinTendersOnly] = useState(true);
   const [sortBy, setSortBy] = useState("t"); // t | r | a
 
@@ -265,10 +267,14 @@ export default function CompetitiveIntel({
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
+              onCompositionStart={ime.onCompositionStart}
+              onCompositionEnd={ime.onCompositionEnd}
               onKeyDown={(e) => {
-                if (e.key === "Enter" && /^\d{8}$/.test(query.trim())) {
-                  onSelectCompany(query.trim());
-                }
+                ime.handleEnterKeyDown(e, () => {
+                  if (/^\d{8}$/.test(query.trim())) {
+                    onSelectCompany(query.trim());
+                  }
+                });
               }}
               placeholder="輸入公司名稱或 8 碼統一編號，例如：中華電信、30922431..."
               className="w-full rounded-xl border border-slate-300 py-2.5 pl-9 pr-4 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
