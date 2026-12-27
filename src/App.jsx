@@ -44,7 +44,7 @@ export default function App() {
           setSelectedDate(String(m.latest_date));
         }
       } else {
-        setBootError(mRes.reason?.message || "無法讀取資料來源 manifest.json");
+        setBootError(mRes.reason?.message || "暫時無法載入標案資料，請稍後重試");
       }
       if (iRes.status === "fulfilled") {
         setIntelSummary(iRes.value);
@@ -105,7 +105,7 @@ export default function App() {
                       {formatDate(manifest.oldest_date)} ~ {formatDate(manifest.latest_date)}）
                     </>
                   ) : (
-                    "連線至 pcc-actions-probe 資料倉儲中..."
+                    "載入標案資料中..."
                   )}
                 </span>
               </div>
@@ -193,32 +193,14 @@ export default function App() {
       <footer className="mt-12 border-t border-slate-200 bg-white py-6 text-xs text-slate-500">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 sm:px-6">
           <div>
-            資料源：每日自動化擷取自{" "}
-            <a
-              href="https://github.com/tbdavid2019/pcc-actions-probe"
-              target="_blank"
-              rel="noreferrer"
-              className="font-semibold text-slate-700 hover:underline"
-            >
-              pcc-actions-probe
-            </a>
-            {" ＋ "}
-            <a
-              href="https://github.com/tbdavid2019/twcompany-actions-probe"
-              target="_blank"
-              rel="noreferrer"
-              className="font-semibold text-slate-700 hover:underline"
-            >
-              twcompany-actions-probe
-            </a>{" "}
-            · 原始採購公告與公司稅籍版權歸屬政府採購網、經濟部及財政部，解析規範參考 openfunltd / g0v 開放資料專案。
+            資料來源：政府電子採購網、經濟部及財政部公開資料。
           </div>
           <div className="flex flex-wrap items-center gap-4">
             <a
               href="https://david888.com/"
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-3 py-1 font-semibold text-blue-700 hover:bg-blue-100"
+              className="inline-flex items-center gap-1 rounded-full border border-orange-200 bg-orange-50 px-3 py-1 font-semibold text-orange-700 hover:bg-orange-100"
             >
               技術提供 david888.com
               <ExternalLink className="h-3 w-3" />
@@ -229,16 +211,7 @@ export default function App() {
               rel="noreferrer"
               className="inline-flex items-center gap-1 font-semibold text-indigo-600 hover:underline"
             >
-              台灣公司關係圖
-              <ExternalLink className="h-3 w-3" />
-            </a>
-            <a
-              href="https://github.com/tbdavid2019/taiwan-tender"
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1 font-semibold text-slate-700 hover:underline"
-            >
-              GitHub
+              台灣公司關係網
               <ExternalLink className="h-3 w-3" />
             </a>
           </div>
