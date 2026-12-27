@@ -1,7 +1,34 @@
 @import "tailwindcss";
 
+@theme inline {
+  --font-sans: "JetBrains Mono", "Noto Sans TC", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", "Noto Sans TC", ui-monospace, SFMono-Regular, monospace;
+  --text-xs: 0.9375rem;
+  --text-xs--line-height: 1.5;
+  --text-sm: 1rem;
+  --text-sm--line-height: 1.55;
+  --text-base: 1.0625rem;
+  --text-base--line-height: 1.6;
+  --text-lg: 1.25rem;
+  --text-lg--line-height: 1.45;
+}
+
 @layer base {
+  html {
+    font-size: 16px;
+    background-color: #fff9e8;
+    color: #2b251a;
+  }
+
   body {
-    font-family: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, -apple-system, sans-serif;
+    font-family: var(--font-sans);
+    background-color: #fff9e8;
+    color: #2b251a;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  ::selection {
+    background-color: #ffb010;
+    color: #2b251a;
   }
 }

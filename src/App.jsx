@@ -83,21 +83,21 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
+    <div className="min-h-screen bg-[#FFF9E8] text-[#2B251A]">
       {/* Top Navbar */}
-      <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-600 text-white shadow-sm">
+      <header className="sticky top-0 z-20 border-b border-[#DDC58B] bg-[#FFFDF7]/95 backdrop-blur">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-3.5 sm:px-6">
+          <div className="flex items-center gap-3.5">
+            <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-[#6B5B38]/35 bg-[#FFB010] text-[#2B251A] shadow-sm">
               <Landmark className="h-5 w-5" />
             </div>
             <div>
-              <h1 className="text-lg font-extrabold tracking-tight text-slate-900">
+              <h1 className="text-lg font-extrabold tracking-tight text-[#2B251A]">
                 台灣政府標案查詢與廠商競爭情報
               </h1>
-              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                <span className="inline-flex items-center gap-1">
-                  <Database className="h-3 w-3 text-emerald-600" />
+              <div className="flex flex-wrap items-center gap-2 text-xs text-[#5C5038]">
+                <span className="inline-flex items-center gap-1.5">
+                  <Database className="h-3.5 w-3.5 text-emerald-700" />
                   {manifest ? (
                     <>
                       已累積 {manifest.total_dates?.toLocaleString("zh-TW")} 天 ·{" "}
@@ -116,18 +116,18 @@ export default function App() {
             <button
               type="button"
               onClick={() => setTab("bidding")}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-bold transition ${
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-4 py-2 text-sm font-bold transition ${
                 tab === "bidding"
-                  ? "bg-blue-600 text-white shadow-sm"
-                  : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                  ? "border-[#6B5B38]/50 bg-[#FFB010] text-[#2B251A] shadow-sm"
+                  : "border-[#DDC58B] bg-[#FFF0CC]/70 text-[#2B251A] hover:bg-[#FFF0CC]"
               }`}
             >
               <Megaphone className="h-4 w-4" />
               招標公告
               {intelSummary?.open_tenders_count > 0 && (
                 <span
-                  className={`rounded-full px-1.5 py-0.5 font-mono text-[11px] ${
-                    tab === "bidding" ? "bg-blue-500 text-white" : "bg-white text-slate-600"
+                  className={`rounded-full px-2 py-0.5 font-mono text-xs font-bold ${
+                    tab === "bidding" ? "bg-[#2B251A] text-[#FFFDF7]" : "bg-[#FFFEFA] text-[#5C5038]"
                   }`}
                 >
                   {intelSummary.open_tenders_count.toLocaleString("zh-TW")}
@@ -137,10 +137,10 @@ export default function App() {
             <button
               type="button"
               onClick={() => setTab("tenders")}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-bold transition ${
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-4 py-2 text-sm font-bold transition ${
                 tab === "tenders"
-                  ? "bg-blue-600 text-white shadow-sm"
-                  : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                  ? "border-[#6B5B38]/50 bg-[#FFB010] text-[#2B251A] shadow-sm"
+                  : "border-[#DDC58B] bg-[#FFF0CC]/70 text-[#2B251A] hover:bg-[#FFF0CC]"
               }`}
             >
               <FileSpreadsheet className="h-4 w-4" />
@@ -149,10 +149,10 @@ export default function App() {
             <button
               type="button"
               onClick={() => setTab("intel")}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-bold transition ${
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-4 py-2 text-sm font-bold transition ${
                 tab === "intel"
-                  ? "bg-blue-600 text-white shadow-sm"
-                  : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                  ? "border-[#6B5B38]/50 bg-[#FFB010] text-[#2B251A] shadow-sm"
+                  : "border-[#DDC58B] bg-[#FFF0CC]/70 text-[#2B251A] hover:bg-[#FFF0CC]"
               }`}
             >
               <Swords className="h-4 w-4" />
@@ -165,7 +165,7 @@ export default function App() {
       {/* Main Content */}
       <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
         {bootError && (
-          <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+          <div className="mb-4 rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-sm text-rose-800">
             {bootError}
           </div>
         )}
@@ -190,7 +190,7 @@ export default function App() {
       </main>
 
       {/* Footer */}
-      <footer className="mt-12 border-t border-slate-200 bg-white py-6 text-xs text-slate-500">
+      <footer className="mt-12 border-t border-[#DDC58B] bg-[#FFFDF7] py-6 text-xs text-[#5C5038]">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 sm:px-6">
           <div>
             資料來源：政府電子採購網、經濟部及財政部公開資料。
@@ -200,19 +200,19 @@ export default function App() {
               href="https://david888.com/"
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1 rounded-full border border-orange-200 bg-orange-50 px-3 py-1 font-semibold text-orange-700 hover:bg-orange-100"
+              className="inline-flex items-center gap-1 rounded-full border border-[#DDC58B] bg-[#FFF0CC] px-3 py-1 font-semibold text-[#9A3412] hover:bg-[#FFB010]/30"
             >
               技術提供 david888.com
-              <ExternalLink className="h-3 w-3" />
+              <ExternalLink className="h-3.5 w-3.5" />
             </a>
             <a
               href="https://taiwan-company-network.david888.com/"
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1 font-semibold text-indigo-600 hover:underline"
+              className="inline-flex items-center gap-1 font-semibold text-[#9A3412] hover:underline"
             >
               台灣公司關係網
-              <ExternalLink className="h-3 w-3" />
+              <ExternalLink className="h-3.5 w-3.5" />
             </a>
           </div>
         </div>
