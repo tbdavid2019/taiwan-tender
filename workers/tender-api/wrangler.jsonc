@@ -1,0 +1,33 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "taiwan-tender-api",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-30",
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.1
+    }
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "taiwan-tender-api-db",
+      "database_id": "4c58aee2-a2fe-4ff2-b6e4-b31442a0f8df"
+    }
+  ],
+  "vars": {
+    "REQUIRE_KEY": "false",
+    "FREE_INITIAL_CREDITS": "1000",
+    "FREE_DAILY_LIMIT": "200",
+    "ANON_DAILY_LIMIT": "30",
+    "MAX_KEYS_PER_IP_PER_DAY": "3",
+    "UPSTREAM_INTEL_BASE": "https://raw.githubusercontent.com/tbdavid2019/pcc-actions-probe/intel-latest/data/intel",
+    "UPSTREAM_LISTED_URL": "https://taiwan-company-network.david888.com/api/v1/listed-by-tax-id.json"
+  }
+}

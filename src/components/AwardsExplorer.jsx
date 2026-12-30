@@ -8,7 +8,11 @@ import {
   Copy,
   Download,
   ExternalLink,
+  Eye,
+  EyeOff,
+  KeyRound,
   Network,
+  RefreshCw,
   RotateCcw,
   Search,
   Swords,
@@ -25,6 +29,9 @@ import {
 import { useImeGuard } from "../lib/ime.js";
 
 const PAGE_SIZE = 50;
+const TENDER_API_BASE = "https://tender-api.david888.com";
+const LS_DEVICE_ID = "taiwan_tender_device_id";
+const LS_API_KEY = "taiwan_tender_api_key";
 
 const LISTED_MODES = [
   { id: "listed_group", label: "上市櫃集團（主體＋分/子公司）" },
@@ -43,23 +50,49 @@ const MATCH_TYPE_LABELS = {
 const API_ENDPOINTS = [
   {
     id: "today",
-    label: "今日／最新決標與上市櫃名單（純 JSON、免解壓）",
-    url: "https://raw.githubusercontent.com/tbdavid2019/pcc-actions-probe/intel-latest/data/intel/daily_awards_today.json",
-    hint: "回傳最新決標日 stats（含總廠商數、上市櫃家數）、listed_winners_summary 與每筆得標明細（含 tax_id、stock_code、stock_symbol、award_amount、category_raw、network_url）。",
+    label: "今日／最新決標與上市櫃名單（支援 ?listed=group&market=TWSE&stock_code=2412&min_amount=10000000）",
+    url: `${TENDER_API_BASE}/v1/awards/today?listed=group`,
+    hint: "回傳最新決標日 stats（含總廠商數、上市櫃家數）、listed_winners_summary 與每筆明細（含 tax_id、stock_code、stock_symbol、award_amount、category_raw、parent_listed）。",
   },
   {
     id: "recent_listed",
-    label: "近 14 個決標日上市櫃集團得標明細（事件研究 / 回測用）",
-    url: "https://raw.githubusercontent.com/tbdavid2019/pcc-actions-probe/intel-latest/data/intel/recent_listed_awards.json",
-    hint: "直接匯集近 14 天所有 TWSE/TPEx 上市櫃主體、分公司與子公司得標記錄，適合股價事件日分析。",
+    label: "近 14 個決標日上市櫃集團得標明細（支援 ?days=5&match_type=subsidiary）",
+    url: `${TENDER_API_BASE}/v1/awards/recent-listed`,
+    hint: "匯集近 14 天 TWSE/TPEx 上市櫃主體、分公司與子公司得標記錄，適合股價事件日回測與籌碼聯動。",
   },
   {
     id: "listed_map",
-    label: "台灣公司網 TWSE/TPEx 統編與集團子公司對照表",
-    url: "https://taiwan-company-network.david888.com/api/v1/listed-by-tax-id.json",
-    hint: "提供 8 碼統編對應股票代號、市場別與集團控股母公司關聯。",
+    label: "TWSE/TPEx 8 碼統編與集團子公司對照表",
+    url: `${TENDER_API_BASE}/v1/listed-companies`,
+    hint: "整合台灣公司網之 8 碼統一編號、股票代號、市場別與集團母子公司關聯。",
   },
 ];
+
+function getOrCreateDeviceId() {
+  if (typeof window === "undefined") return "";
+  try {
+    let id = window.localStorage.getItem(LS_DEVICE_ID);
+    if (!id || id.length < 8) {
+      id =
+        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+          ? `dev_${crypto.randomUUID()}`
+          : `dev_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`;
+      window.localStorage.setItem(LS_DEVICE_ID, id);
+    }
+    return id;
+  } catch {
+    return "";
+  }
+}
+
+function readStoredApiKey() {
+  if (typeof window === "undefined") return "";
+  try {
+    return window.localStorage.getItem(LS_API_KEY) || "";
+  } catch {
+    return "";
+  }
+}
 
 export default function AwardsExplorer({ onSelectCompany, onOpenDateTenders }) {
   const [payload, setPayload] = useState(null);
@@ -75,7 +108,77 @@ export default function AwardsExplorer({ onSelectCompany, onOpenDateTenders }) {
   const [page, setPage] = useState(1);
   const [copiedId, setCopiedId] = useState("");
   const [showApiBox, setShowApiBox] = useState(true);
+  const [apiKey, setApiKey] = useState(() => readStoredApiKey());
+  const [revealKey, setRevealKey] = useState(false);
+  const [keyStatus, setKeyStatus] = useState(null);
+  const [keyLoading, setKeyLoading] = useState(false);
+  const [keyMessage, setKeyMessage] = useState("");
   const ime = useImeGuard();
+
+  const refreshKeyStatus = async (targetKey) => {
+    const k = String(targetKey || apiKey || "").trim();
+    if (!k) return;
+    setKeyLoading(true);
+    setKeyMessage("");
+    try {
+      const res = await fetch(`${TENDER_API_BASE}/v1/keys/me`, {
+        headers: { Authorization: `Bearer ${k}` },
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setKeyMessage(data?.message || `查詢額度失敗 (HTTP ${res.status})`);
+      } else {
+        setKeyStatus(data);
+      }
+    } catch {
+      setKeyMessage("無法連線至 API 閘道查詢額度，請稍後重試。");
+    } finally {
+      setKeyLoading(false);
+    }
+  };
+
+  const handleIssueDeviceKey = async () => {
+    const deviceId = getOrCreateDeviceId();
+    if (!deviceId) {
+      setKeyMessage("瀏覽器限制本機儲存，無法產生裝置識別碼。");
+      return;
+    }
+    setKeyLoading(true);
+    setKeyMessage("");
+    try {
+      const res = await fetch(`${TENDER_API_BASE}/v1/keys/issue`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ device_id: deviceId }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setKeyMessage(data?.message || `領取失敗 (HTTP ${res.status})`);
+        return;
+      }
+      if (data.api_key) {
+        setApiKey(data.api_key);
+        setRevealKey(true);
+        try {
+          window.localStorage.setItem(LS_API_KEY, data.api_key);
+        } catch {
+          // ignore storage quota errors
+        }
+      }
+      setKeyStatus(data);
+      setKeyMessage(data.message || "");
+    } catch {
+      setKeyMessage("連線 API 閘道失敗，請稍後再試。");
+    } finally {
+      setKeyLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (apiKey) {
+      refreshKeyStatus(apiKey);
+    }
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -460,13 +563,13 @@ export default function AwardsExplorer({ onSelectCompany, onOpenDateTenders }) {
         </div>
       </section>
 
-      {/* Open JSON API Box for Stock Analysis Tools */}
+      {/* Jina-style Device API Key & JSON API Console */}
       <section className="rounded-2xl border border-[#4a3f2d] bg-[#2B251A] p-4 text-[#FFF9E8] shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Code2 className="h-4 w-4 text-[#FFB010]" />
             <span className="text-sm font-bold text-[#FFF9E8]">
-              開放 JSON API（免認證・免 Key・CORS 開放，供股市分析工具直接抓取）
+              JSON API（每裝置 1 組 API Key · 試用期開放，未來認 Key 儲值）
             </span>
           </div>
           <button
@@ -474,30 +577,162 @@ export default function AwardsExplorer({ onSelectCompany, onOpenDateTenders }) {
             onClick={() => setShowApiBox((v) => !v)}
             className="rounded-lg border border-[#5C5038] px-2.5 py-1 text-xs font-medium text-[#E6D2A3] hover:bg-white/10"
           >
-            {showApiBox ? "收合 API 說明" : "展開 API 端點"}
+            {showApiBox ? "收合 API 控制台" : "展開 API 控制台"}
           </button>
         </div>
+
         {showApiBox && (
-          <div className="mt-3 space-y-2.5">
-            {API_ENDPOINTS.map((ep) => (
-              <div key={ep.id} className="rounded-xl border border-[#4a3f2d] bg-[#1E1911] p-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-[#FFB010]">{ep.label}</span>
+          <div className="mt-3 space-y-3">
+            {/* Device API Key Console */}
+            <div className="rounded-xl border border-[#5C5038] bg-[#1E1911] p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <KeyRound className="h-4 w-4 text-[#FFB010]" />
+                  <span className="text-xs font-bold text-[#FFF9E8]">本裝置 API Key 與額度</span>
+                  {keyStatus?.plan && (
+                    <span className="rounded-full border border-[#FFB010]/40 bg-[#FFB010]/15 px-2 py-0.5 font-mono text-[11px] font-semibold text-[#FFB010]">
+                      {keyStatus.plan === "free_device" ? "裝置試用方案" : keyStatus.plan}
+                    </span>
+                  )}
+                </div>
+
+                {!apiKey ? (
                   <button
                     type="button"
-                    onClick={() => copyText(ep.id, ep.url)}
-                    className="inline-flex items-center gap-1 rounded-md border border-[#5C5038] bg-[#2B251A] px-2 py-0.5 text-xs font-medium text-[#FFF0CC] hover:bg-[#3d3425]"
+                    disabled={keyLoading}
+                    onClick={handleIssueDeviceKey}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#FFB010] px-3 py-1.5 text-xs font-bold text-[#2B251A] shadow-sm transition hover:bg-[#ffc13d] disabled:opacity-60"
                   >
-                    {copiedId === ep.id ? <Check className="h-3 w-3 text-[#FFB010]" /> : <Copy className="h-3 w-3" />}
-                    {copiedId === ep.id ? "已複製網址" : "複製 API 網址"}
+                    <KeyRound className="h-3.5 w-3.5" />
+                    {keyLoading ? "核發中..." : "領取本裝置 API Key（含 1,000 次試用額度）"}
                   </button>
-                </div>
-                <div className="mt-1.5 overflow-x-auto font-mono text-xs text-[#FFF9E8] select-all">
-                  {ep.url}
-                </div>
-                <p className="mt-1 text-xs text-[#E6D2A3]">{ep.hint}</p>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setRevealKey((v) => !v)}
+                      className="inline-flex items-center gap-1 rounded-md border border-[#5C5038] bg-[#2B251A] px-2 py-1 text-xs font-medium text-[#FFF0CC] hover:bg-[#3d3425]"
+                    >
+                      {revealKey ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
+                      {revealKey ? "隱藏" : "顯示"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => copyText("api_key", apiKey)}
+                      className="inline-flex items-center gap-1 rounded-md border border-[#5C5038] bg-[#2B251A] px-2 py-1 text-xs font-medium text-[#FFF0CC] hover:bg-[#3d3425]"
+                    >
+                      {copiedId === "api_key" ? (
+                        <Check className="h-3 w-3 text-[#FFB010]" />
+                      ) : (
+                        <Copy className="h-3 w-3" />
+                      )}
+                      {copiedId === "api_key" ? "已複製 Key" : "複製 Key"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={keyLoading}
+                      onClick={() => refreshKeyStatus(apiKey)}
+                      className="inline-flex items-center gap-1 rounded-md border border-[#5C5038] bg-[#2B251A] px-2 py-1 text-xs font-medium text-[#FFF0CC] hover:bg-[#3d3425] disabled:opacity-60"
+                    >
+                      <RefreshCw className={`h-3 w-3 ${keyLoading ? "animate-spin" : ""}`} />
+                      更新餘額
+                    </button>
+                  </div>
+                )}
               </div>
-            ))}
+
+              {apiKey && (
+                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#4a3f2d] bg-[#14100b] px-3 py-2">
+                  <code className="overflow-x-auto font-mono text-xs text-[#FFB010] select-all">
+                    {revealKey ? apiKey : `${apiKey.slice(0, 14)}${"•".repeat(22)}`}
+                  </code>
+                  {keyStatus && (
+                    <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-[#E6D2A3]">
+                      <span className="rounded bg-[#2B251A] px-2 py-0.5">
+                        剩餘額度{" "}
+                        <strong className="text-[#FFF9E8]">
+                          {Number(keyStatus.credits_balance ?? 0).toLocaleString("zh-TW")}
+                        </strong>{" "}
+                        次
+                      </span>
+                      <span className="rounded bg-[#2B251A] px-2 py-0.5">
+                        今日剩餘{" "}
+                        <strong className="text-[#FFF9E8]">
+                          {Number(keyStatus.daily_remaining ?? 0).toLocaleString("zh-TW")}
+                        </strong>{" "}
+                        / {Number(keyStatus.daily_limit ?? 200).toLocaleString("zh-TW")}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {keyMessage && (
+                <p className="mt-2 rounded-lg border border-[#FFB010]/30 bg-[#FFB010]/10 px-2.5 py-1.5 text-xs text-[#FFE5A3]">
+                  {keyMessage}
+                </p>
+              )}
+
+              <p className="mt-2 text-xs leading-relaxed text-[#E6D2A3]">
+                目前試用期未帶 Key 每 IP 每日限 30 次；領取本裝置專屬 Key 享 1,000 次試用額度（每日上限 200
+                次）。請求請帶入{" "}
+                <code className="rounded bg-[#2B251A] px-1 py-0.5 font-mono text-[11px] text-[#FFB010]">
+                  Authorization: Bearer &lt;API_KEY&gt;
+                </code>
+                ，未來額度用畢可直接針對同一組 Key 儲值續用，無須修改既有串接程式。
+              </p>
+            </div>
+
+            {/* Endpoint cards */}
+            <div className="space-y-2.5">
+              {API_ENDPOINTS.map((ep) => {
+                const tokenForCopy = apiKey || "YOUR_API_KEY";
+                const tokenForDisplay = apiKey
+                  ? revealKey
+                    ? apiKey
+                    : `${apiKey.slice(0, 14)}••••••••`
+                  : "YOUR_API_KEY";
+                const curlCopy = `curl -s -H "Authorization: Bearer ${tokenForCopy}" "${ep.url}"`;
+                const curlDisplay = `curl -s -H "Authorization: Bearer ${tokenForDisplay}" "${ep.url}"`;
+                return (
+                  <div key={ep.id} className="rounded-xl border border-[#4a3f2d] bg-[#1E1911] p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-[#FFB010]">{ep.label}</span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => copyText(`curl_${ep.id}`, curlCopy)}
+                          className="inline-flex items-center gap-1 rounded-md border border-[#5C5038] bg-[#2B251A] px-2 py-0.5 text-xs font-medium text-[#FFF0CC] hover:bg-[#3d3425]"
+                        >
+                          {copiedId === `curl_${ep.id}` ? (
+                            <Check className="h-3 w-3 text-[#FFB010]" />
+                          ) : (
+                            <Copy className="h-3 w-3" />
+                          )}
+                          {copiedId === `curl_${ep.id}` ? "已複製 curl" : "複製 curl"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => copyText(ep.id, ep.url)}
+                          className="inline-flex items-center gap-1 rounded-md border border-[#5C5038] bg-[#2B251A] px-2 py-0.5 text-xs font-medium text-[#E6D2A3] hover:bg-[#3d3425]"
+                        >
+                          {copiedId === ep.id ? (
+                            <Check className="h-3 w-3 text-[#FFB010]" />
+                          ) : (
+                            <Copy className="h-3 w-3" />
+                          )}
+                          {copiedId === ep.id ? "已複製網址" : "複製網址"}
+                        </button>
+                      </div>
+                    </div>
+                    <div className="mt-1.5 overflow-x-auto rounded bg-[#14100b] px-2.5 py-1.5 font-mono text-xs text-[#FFF9E8] select-all">
+                      {curlDisplay}
+                    </div>
+                    <p className="mt-1.5 text-xs text-[#E6D2A3]">{ep.hint}</p>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         )}
       </section>
