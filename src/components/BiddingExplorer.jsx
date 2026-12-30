@@ -385,9 +385,9 @@ export default function BiddingExplorer({ onOpenDateTenders }) {
                   <div className="shrink-0 rounded-xl bg-[#FFF0CC]/70 px-4 py-2.5 text-right ring-1 ring-[#FDE68A]">
                     <div className="text-xs font-medium text-[#9A3412]">公告預算金額</div>
                     <div className="text-base font-extrabold text-[#7C2D12]">
-                      {item.budget_amount ? formatCompactMoney(item.budget_amount) : "未公開"}
+                      {item.budget_amount != null ? formatCompactMoney(item.budget_amount) : "未公開"}
                     </div>
-                    {item.budget_amount > 0 && (
+                    {item.budget_amount != null && Number(item.budget_amount) > 0 && (
                       <div className="font-mono text-xs text-[#6B5B38]">
                         NT$ {formatMoney(item.budget_amount)}
                       </div>

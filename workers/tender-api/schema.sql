@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS credit_ledger (
 );
 
 CREATE INDEX IF NOT EXISTS idx_credit_ledger_key ON credit_ledger(key_hash, created_at);
+CREATE INDEX IF NOT EXISTS idx_credit_ledger_key_id ON credit_ledger(key_hash, id DESC);
 
 CREATE TABLE IF NOT EXISTS anon_usage (
   ip_date_key TEXT PRIMARY KEY,

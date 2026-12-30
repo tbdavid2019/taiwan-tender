@@ -84,6 +84,22 @@ export async function fetchDailyTenders(ymd) {
   return rows;
 }
 
+async function decodeResponseJsonOrGzip(res) {
+  const ctype = (res.headers?.get("content-type") || "").toLowerCase();
+  if (ctype.includes("application/json")) {
+    return res.json();
+  }
+  const buf = new Uint8Array(await res.arrayBuffer());
+  const isGzip = buf.length >= 2 && buf[0] === 0x1f && buf[1] === 0x8b;
+  if (isGzip && typeof DecompressionStream === "function") {
+    const ds = new DecompressionStream("gzip");
+    const stream = new Blob([buf]).stream().pipeThrough(ds);
+    const text = await new Response(stream).text();
+    return JSON.parse(text);
+  }
+  return JSON.parse(new TextDecoder("utf-8").decode(buf));
+}
+
 async function fetchJsonOrGz(gzUrl, fallbackJsonUrl) {
   if (memoryCache.has(gzUrl)) return memoryCache.get(gzUrl);
   let res = await fetch(gzUrl);
@@ -93,18 +109,7 @@ async function fetchJsonOrGz(gzUrl, fallbackJsonUrl) {
   if (!res.ok) {
     throw new Error(`HTTP ${res.status} loading ${gzUrl}`);
   }
-  const ctype = (res.headers?.get("content-type") || "").toLowerCase();
-  let data;
-  if (ctype.includes("application/json")) {
-    data = await res.json();
-  } else {
-    try {
-      const text = await gunzipText(res);
-      data = JSON.parse(text);
-    } catch {
-      data = JSON.parse(await res.text());
-    }
-  }
+  const data = await decodeResponseJsonOrGzip(res);
   memoryCache.set(gzUrl, data);
   return data;
 }
@@ -143,7 +148,7 @@ export function formatMoney(value) {
 }
 
 export function formatCompactMoney(value) {
-  if (value === null || value === undefined) return "-";
+  if (value === null || value === undefined || value === "") return "-";
   const num = Number(value);
   if (!Number.isFinite(num)) return "-";
   if (num >= 100_000_000) return `${(num / 100_000_000).toFixed(2)} 億`;
@@ -155,6 +160,18 @@ export function formatDate(ymd) {
   const s = String(ymd || "");
   if (s.length !== 8) return s;
   return `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}`;
+}
+
+export function escapeCsvCell(val) {
+  let s = val === null || val === undefined ? "" : String(val);
+  // Neutralize spreadsheet formula injection (e.g. titles starting with -30℃ or =)
+  if (/^[=+\-@\t\r]/.test(s)) {
+    s = `'${s}`;
+  }
+  if (/[",\n\r]/.test(s)) {
+    return `"${s.replaceAll('"', '""')}"`;
+  }
+  return s;
 }
 
 export function filterTenders(records, filters) {
@@ -217,15 +234,7 @@ export function tendersToCsv(records) {
     "原始連結",
   ];
 
-  const escapeCell = (val) => {
-    const s = val === null || val === undefined ? "" : String(val);
-    if (/[",\n\r]/.test(s)) {
-      return `"${s.replaceAll('"', '""')}"`;
-    }
-    return s;
-  };
-
-  const lines = [headers.map(escapeCell).join(",")];
+  const lines = [headers.map(escapeCsvCell).join(",")];
   for (const r of records) {
     const winnersText = (r.winners || [])
       .map((w) => (w.company_id ? `${w.company_name}(${w.company_id})` : w.company_name))
@@ -247,7 +256,7 @@ export function tendersToCsv(records) {
       winnersText,
       r.source_url || "",
     ];
-    lines.push(row.map(escapeCell).join(","));
+    lines.push(row.map(escapeCsvCell).join(","));
   }
   return "\uFEFF" + lines.join("\r\n");
 }
@@ -259,8 +268,7 @@ export async function fetchOpenTenders() {
   if (!res.ok) {
     throw new Error(`無法載入招標公告清單（HTTP ${res.status}）`);
   }
-  const text = await gunzipText(res);
-  const payload = JSON.parse(text);
+  const payload = await decodeResponseJsonOrGzip(res);
   memoryCache.set(url, payload);
   return payload;
 }
@@ -316,9 +324,11 @@ export function filterOpenTenders(items, filters) {
     );
   }
   if (sortBy === "budget_asc") {
-    return [...filtered].sort(
-      (a, b) => Number(a.budget_amount || 0) - Number(b.budget_amount || 0) || String(b.date || "").localeCompare(String(a.date || "")),
-    );
+    return [...filtered].sort((a, b) => {
+      const ba = a.budget_amount != null && Number(a.budget_amount) > 0 ? Number(a.budget_amount) : Number.POSITIVE_INFINITY;
+      const bb = b.budget_amount != null && Number(b.budget_amount) > 0 ? Number(b.budget_amount) : Number.POSITIVE_INFINITY;
+      return ba - bb || String(b.date || "").localeCompare(String(a.date || ""));
+    });
   }
   return [...filtered].sort(
     (a, b) => String(b.date || "").localeCompare(String(a.date || "")) || Number(b.budget_amount || 0) - Number(a.budget_amount || 0),
@@ -399,18 +409,14 @@ export async function fetchCompanyRegistration(taxId, options = {}) {
     shardPromise = (async () => {
       try {
         const res = await fetcher(url);
-        if (!res.ok) return null;
-        const ctype = (res.headers?.get("content-type") || "").toLowerCase();
-        if (ctype.includes("application/json")) {
-          return await res.json();
+        if (res.status === 404) return null;
+        if (!res.ok) {
+          registrationCache.delete(cacheKey);
+          return null;
         }
-        try {
-          const text = await gunzipText(res);
-          return JSON.parse(text);
-        } catch {
-          return JSON.parse(await res.text());
-        }
+        return await decodeResponseJsonOrGzip(res);
       } catch {
+        registrationCache.delete(cacheKey);
         return null;
       }
     })();
@@ -437,6 +443,20 @@ export async function fetchRecentAwards() {
 
 export async function fetchDailyAwardsToday() {
   return fetchJson(`${getIntelBase()}/daily_awards_today.json`);
+}
+
+function awardIndividualAmount(item) {
+  const v = item?.exclusive_amount ?? item?.winner_amount;
+  if (v === null || v === undefined || v === "") return null;
+  const num = Number(v);
+  return Number.isFinite(num) ? num : null;
+}
+
+function awardFallbackAmount(item) {
+  const v = item?.exclusive_amount ?? item?.winner_amount ?? item?.award_amount;
+  if (v === null || v === undefined || v === "") return -1;
+  const num = Number(v);
+  return Number.isFinite(num) ? num : -1;
 }
 
 export function filterAwardWinners(items, filters) {
@@ -488,22 +508,35 @@ export function filterAwardWinners(items, filters) {
       (a, b) =>
         Number(Boolean(b.is_listed)) - Number(Boolean(a.is_listed)) ||
         Number(Boolean(b.is_listed_group)) - Number(Boolean(a.is_listed_group)) ||
-        Number(b.exclusive_amount || b.award_amount || 0) - Number(a.exclusive_amount || a.award_amount || 0),
+        (awardIndividualAmount(b) ?? -1) - (awardIndividualAmount(a) ?? -1) ||
+        awardFallbackAmount(b) - awardFallbackAmount(a),
     );
   }
   if (sortBy === "floor_asc") {
     return [...filtered].sort((a, b) => {
-      const fa = Number.isFinite(Number(a.floor_ratio)) ? Number(a.floor_ratio) : 9999;
-      const fb = Number.isFinite(Number(b.floor_ratio)) ? Number(b.floor_ratio) : 9999;
-      return fa - fb || Number(b.award_amount || 0) - Number(a.award_amount || 0);
+      const fa =
+        a.floor_ratio !== null && a.floor_ratio !== undefined && a.floor_ratio !== "" && Number.isFinite(Number(a.floor_ratio))
+          ? Number(a.floor_ratio)
+          : Number.POSITIVE_INFINITY;
+      const fb =
+        b.floor_ratio !== null && b.floor_ratio !== undefined && b.floor_ratio !== "" && Number.isFinite(Number(b.floor_ratio))
+          ? Number(b.floor_ratio)
+          : Number.POSITIVE_INFINITY;
+      return fa - fb || awardFallbackAmount(b) - awardFallbackAmount(a);
     });
   }
-  return [...filtered].sort(
-    (a, b) =>
-      Number(b.exclusive_amount || b.winner_amount || b.award_amount || 0) -
-        Number(a.exclusive_amount || a.winner_amount || a.award_amount || 0) ||
-      Number(Boolean(b.is_listed_group)) - Number(Boolean(a.is_listed_group)),
-  );
+  return [...filtered].sort((a, b) => {
+    const ia = awardIndividualAmount(a);
+    const ib = awardIndividualAmount(b);
+    const hasA = ia !== null && ia >= 0 ? 1 : 0;
+    const hasB = ib !== null && ib >= 0 ? 1 : 0;
+    if (hasB !== hasA) return hasB - hasA;
+    if (hasA && hasB && ib !== ia) return ib - ia;
+    return (
+      awardFallbackAmount(b) - awardFallbackAmount(a) ||
+      Number(Boolean(b.is_listed_group)) - Number(Boolean(a.is_listed_group))
+    );
+  });
 }
 
 export function awardsToCsv(items) {
@@ -524,17 +557,13 @@ export function awardsToCsv(items) {
     "招標機關",
     "案號",
     "標案決標總額",
-    "單家得標金額",
+    "本廠得標金額",
+    "是否共同決標",
     "共同決標家數",
     "底價落點%",
     "原始連結",
   ];
-  const escapeCell = (val) => {
-    const s = val === null || val === undefined ? "" : String(val);
-    if (/[",\n\r]/.test(s)) return `"${s.replaceAll('"', '""')}"`;
-    return s;
-  };
-  const lines = [headers.map(escapeCell).join(",")];
+  const lines = [headers.map(escapeCsvCell).join(",")];
   for (const r of items || []) {
     lines.push(
       [
@@ -554,12 +583,13 @@ export function awardsToCsv(items) {
         r.unit_name || "",
         r.job_number || "",
         r.award_amount ?? "",
-        r.winner_amount ?? "",
+        r.exclusive_amount ?? r.winner_amount ?? "",
+        r.is_joint_award ? "是" : "否",
         r.winners_count ?? "",
         r.floor_ratio ?? "",
         r.source_url || "",
       ]
-        .map(escapeCell)
+        .map(escapeCsvCell)
         .join(","),
     );
   }
@@ -584,13 +614,13 @@ export function buildListedTickerChips(items, sortBy = "amount_desc") {
       hasSub: false,
     };
     cur.winCount += 1;
-    const excl = Number(r.exclusive_amount || 0);
-    if (excl > 0) {
-      cur.exclusiveTotal += excl;
+    const indiv = awardIndividualAmount(r);
+    if (indiv !== null && indiv > 0) {
+      cur.exclusiveTotal += indiv;
     } else if (r.is_joint_award) {
       cur.jointCount += 1;
     }
-    const cand = Number(r.exclusive_amount || r.winner_amount || r.award_amount || 0);
+    const cand = Math.max(0, awardFallbackAmount(r));
     if (cand > cur.maxTenderAmount) cur.maxTenderAmount = cand;
     if (r.listed_match_type === "direct") cur.hasDirect = true;
     if (r.listed_match_type === "branch") cur.hasBranch = true;

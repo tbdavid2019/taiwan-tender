@@ -28,6 +28,8 @@ export default function App() {
   const [manifest, setManifest] = useState(null);
   const [intelSummary, setIntelSummary] = useState(null);
   const [selectedDate, setSelectedDate] = useState(initial.date);
+  const [awardsDate, setAwardsDate] = useState(initial.tab === "awards" ? initial.date : "");
+  const [activeAwardsMeta, setActiveAwardsMeta] = useState(null);
   const [selectedCompanyKey, setSelectedCompanyKey] = useState(initial.company);
   const [selectedCompanyShard, setSelectedCompanyShard] = useState(
     initial.company ? shardForCompanyKey(initial.company) : "",
@@ -58,17 +60,25 @@ export default function App() {
 
   useEffect(() => {
     if (typeof window === "undefined") return;
+    const current = new URLSearchParams(window.location.search);
     const params = new URLSearchParams();
     params.set("tab", tab);
     if (tab === "tenders" && selectedDate) {
       params.set("date", selectedDate);
     }
+    if (tab === "awards" && awardsDate) {
+      params.set("date", awardsDate);
+    }
     if (tab === "intel" && selectedCompanyKey) {
       params.set("company", selectedCompanyKey);
     }
+    for (const keepKey of ["dataBase", "intelBase"]) {
+      const val = current.get(keepKey);
+      if (val) params.set(keepKey, val);
+    }
     const nextUrl = `${window.location.pathname}?${params.toString()}`;
     window.history.replaceState({}, "", nextUrl);
-  }, [tab, selectedDate, selectedCompanyKey]);
+  }, [tab, selectedDate, awardsDate, selectedCompanyKey]);
 
   const handleSelectCompany = (companyKey, shard) => {
     setSelectedCompanyKey(String(companyKey));
@@ -83,7 +93,15 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  const listedAwardsCount = intelSummary?.latest_awards_stats?.listed_group_winners_count;
+  const defaultListedAwardsCount = intelSummary?.latest_awards_stats?.listed_group_winners_count;
+  const listedAwardsCount =
+    tab === "awards" && activeAwardsMeta?.listedCount != null
+      ? activeAwardsMeta.listedCount
+      : defaultListedAwardsCount;
+  const awardsBadgeDatePrefix =
+    tab === "awards" && activeAwardsMeta?.date && !activeAwardsMeta?.isLatest
+      ? `${String(activeAwardsMeta.date).slice(4, 6)}/${String(activeAwardsMeta.date).slice(6, 8)} · `
+      : "";
 
   return (
     <div className="min-h-screen bg-[#FFF9E8] text-[#2B251A]">
@@ -148,12 +166,13 @@ export default function App() {
             >
               <Award className="h-4 w-4" />
               今日得標／上市股
-              {listedAwardsCount > 0 && (
+              {listedAwardsCount != null && (
                 <span
-                  className={`rounded-full px-2 py-0.5 font-mono text-xs font-bold ${
+                  className={`whitespace-nowrap rounded-full px-2 py-0.5 font-mono text-xs font-bold ${
                     tab === "awards" ? "bg-[#2B251A] text-[#FFFDF7]" : "bg-[#FFFEFA] text-[#9A3412]"
                   }`}
                 >
+                  {awardsBadgeDatePrefix}
                   {listedAwardsCount} 家上市櫃
                 </span>
               )}
@@ -197,7 +216,13 @@ export default function App() {
         {tab === "bidding" ? (
           <BiddingExplorer onOpenDateTenders={handleOpenDateTenders} />
         ) : tab === "awards" ? (
-          <AwardsExplorer onSelectCompany={handleSelectCompany} onOpenDateTenders={handleOpenDateTenders} />
+          <AwardsExplorer
+            selectedDate={awardsDate}
+            onSelectDate={setAwardsDate}
+            onActiveDayMetaChange={setActiveAwardsMeta}
+            onSelectCompany={handleSelectCompany}
+            onOpenDateTenders={handleOpenDateTenders}
+          />
         ) : tab === "tenders" ? (
           <TendersExplorer
             manifest={manifest}

@@ -277,3 +277,61 @@ test("buildListedTickerChips aggregates exclusive/joint amounts and sorts by amo
     ["1605", "2412", "5212"],
   );
 });
+
+test("Regression: formatCompactMoney empty/zero, null-safe ascending sorts, CSV formula injection, and plain-JSON fallback", async () => {
+  assert.equal(formatCompactMoney(""), "-");
+  assert.equal(formatCompactMoney(null), "-");
+  assert.equal(formatCompactMoney(0), "0 元");
+
+  // budget_asc places null budgets after real budgets
+  const openSorted = filterOpenTenders(
+    [
+      { date: "20261230", title: "A", budget_amount: null },
+      { date: "20261230", title: "B", budget_amount: 500000 },
+      { date: "20261230", title: "C", budget_amount: 100000 },
+    ],
+    { sortBy: "budget_asc" },
+  );
+  assert.deepEqual(
+    openSorted.map((x) => x.title),
+    ["C", "B", "A"],
+  );
+
+  // floor_asc places null floor_ratio after real ratios
+  const floorSorted = filterAwardWinners(
+    [
+      { date: "20261230", is_listed_group: true, title: "NoFloor", floor_ratio: null },
+      { date: "20261230", is_listed_group: true, title: "High", floor_ratio: 98.5 },
+      { date: "20261230", is_listed_group: true, title: "Low", floor_ratio: 84.2 },
+    ],
+    { listedMode: "all", sortBy: "floor_asc" },
+  );
+  assert.deepEqual(
+    floorSorted.map((x) => x.title),
+    ["Low", "High", "NoFloor"],
+  );
+
+  // CSV escapes spreadsheet formula prefixes
+  const csv = awardsToCsv([
+    {
+      date: "20261230",
+      company_name: "=HYPERLINK(\"http://evil\")",
+      title: "+1+2",
+      award_amount: 1000,
+    },
+  ]);
+  assert.ok(csv.includes("'=HYPERLINK"));
+  assert.ok(csv.includes("'+1+2"));
+
+  // Plain JSON served for a .json.gz URL must decode without "Body has already been read"
+  clearRegistrationCache();
+  const plainRec = await fetchCompanyRegistration("89814986", {
+    fetchImpl: async () =>
+      new Response(JSON.stringify({ records: { "89814986": { name: "測試公司", status: "核准設立" } } }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+  });
+  assert.equal(plainRec?.name, "測試公司");
+});
+

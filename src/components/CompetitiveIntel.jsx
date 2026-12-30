@@ -98,7 +98,8 @@ export default function CompetitiveIntel({
     selectedCompanyKey && !String(selectedCompanyKey).startsWith("NAME:") && /^\d{1,8}$/.test(String(selectedCompanyKey).trim())
       ? normalizeTaxId(selectedCompanyKey)
       : null;
-  const targetTaxId = normalizeTaxId(profile?.id) || selectedTaxCandidate;
+  const targetTaxId = selectedTaxCandidate || normalizeTaxId(profile?.id);
+  const activeRegistration = registration && registration.taxId === targetTaxId ? registration : null;
 
   useEffect(() => {
     if (!targetTaxId) {
@@ -147,15 +148,16 @@ export default function CompetitiveIntel({
   useEffect(() => {
     if (!selectedCompanyKey) {
       setProfile(null);
+      setProfileError("");
       return;
     }
     let cancelled = false;
+    setProfile(null);
     setProfileLoading(true);
     setProfileError("");
     setExpandedRivalKey(null);
     const keyStr = String(selectedCompanyKey);
-    const matched = searchIndex.find((item) => String(item.k) === keyStr || String(item.id) === keyStr);
-    const shard = selectedCompanyShard || matched?.s || shardForCompanyKey(keyStr);
+    const shard = selectedCompanyShard || shardForCompanyKey(keyStr);
 
     fetchCompanyProfile(keyStr, shard)
       .then((data) => {
@@ -178,11 +180,14 @@ export default function CompetitiveIntel({
     return () => {
       cancelled = true;
     };
-  }, [selectedCompanyKey, selectedCompanyShard, searchIndex]);
+  }, [selectedCompanyKey, selectedCompanyShard]);
 
   const filteredList = useMemo(() => {
     const q = query.trim().toLowerCase();
     let list = searchIndex;
+    if (minTendersOnly) {
+      list = list.filter((item) => (item.t || 0) >= 2);
+    }
     if (q) {
       list = list.filter(
         (item) =>
@@ -190,8 +195,6 @@ export default function CompetitiveIntel({
           String(item.id || "").toLowerCase().includes(q) ||
           String(item.k || "").toLowerCase().includes(q),
       );
-    } else if (minTendersOnly) {
-      list = list.filter((item) => (item.t || 0) >= 2);
     }
 
     const sorted = [...list].sort((a, b) => {
@@ -201,6 +204,11 @@ export default function CompetitiveIntel({
     });
     return sorted.slice(0, 60);
   }, [searchIndex, query, minTendersOnly, sortBy]);
+
+  const datasetRefYear = useMemo(() => {
+    const y = Number(String(intelSummary?.date_range?.to || "").slice(0, 4));
+    return Number.isFinite(y) && y >= 2000 ? y : new Date().getFullYear();
+  }, [intelSummary]);
 
   const windowedStats = useMemo(() => {
     if (!profile) return null;
@@ -213,8 +221,8 @@ export default function CompetitiveIntel({
         total_award_amount: profile.stats?.total_award_amount ?? 0,
       };
     }
-    return computeYearWindowStats(profile, yearWindow);
-  }, [profile, yearWindow]);
+    return computeYearWindowStats(profile, yearWindow, datasetRefYear);
+  }, [profile, yearWindow, datasetRefYear]);
 
   const floorSamples = profile?.floor_samples || [];
   const topAgencies = profile?.top_agencies || [];
@@ -374,8 +382,8 @@ export default function CompetitiveIntel({
         <div className="space-y-4">
           <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
             <div className="font-semibold">
-              {registration
-                ? `「${registration.name}」（統編 ${registration.taxId}）於目前標案統計區間內尚無直接投標／決標紀錄`
+              {activeRegistration
+                ? `「${activeRegistration.name}」（統編 ${activeRegistration.taxId}）於目前標案統計區間內尚無直接投標／決標紀錄`
                 : profileError}
             </div>
             <p className="mt-1 text-xs text-amber-800/90">
@@ -388,7 +396,7 @@ export default function CompetitiveIntel({
                 {intelSummary?.date_range?.to ? formatDate(intelSummary.date_range.to) : "最新"}
               </span>
               {intelSummary?.date_range?.total_dates ? `（共 ${intelSummary.date_range.total_dates} 天）` : ""}
-              ；2026 年度歷史標案正持續排程自動回補中，部分廠商亦可能由經銷商投標而未直接列於決標名單。
+              ；部分廠商亦可能由經銷商投標而未直接列於決標名單。
             </p>
           </div>
 
@@ -398,52 +406,52 @@ export default function CompetitiveIntel({
             </div>
           )}
 
-          {registration && (
+          {activeRegistration && (
             <section className="rounded-2xl border border-[#E6D2A3] bg-[#FFFEFA] p-5 shadow-sm space-y-4">
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="text-xl font-extrabold text-[#2B251A]">{registration.name}</h2>
+                    <h2 className="text-xl font-extrabold text-[#2B251A]">{activeRegistration.name}</h2>
                     <span className="rounded-lg bg-[#2B251A] px-2.5 py-0.5 font-mono text-xs font-semibold text-[#FFFDF7]">
-                      統編 {registration.taxId}
+                      統編 {activeRegistration.taxId}
                     </span>
-                    {registration.status && (
+                    {activeRegistration.status && (
                       <span
                         className={`rounded-lg px-2 py-0.5 text-xs font-semibold ring-1 ${
-                          /解散|廢止|撤銷|歇業|停業/.test(registration.status)
+                          /解散|廢止|撤銷|歇業|停業/.test(activeRegistration.status)
                             ? "bg-rose-50 text-rose-700 ring-rose-200"
                             : "bg-emerald-50 text-emerald-700 ring-emerald-200"
                         }`}
                       >
-                        {registration.status}
+                        {activeRegistration.status}
                       </span>
                     )}
-                    {registration.org_type && (
+                    {activeRegistration.org_type && (
                       <span className="rounded-lg bg-[#FFF0CC] px-2 py-0.5 text-xs text-[#4A3F2B]">
-                        {registration.org_type}
+                        {activeRegistration.org_type}
                       </span>
                     )}
                   </div>
                   <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#5C5038]">
-                    {registration.founded && (
+                    {activeRegistration.founded && (
                       <span>
-                        核准設立：{registration.founded}
-                        {computeCompanyAgeYears(registration.founded) !== null
-                          ? `（成立 ${computeCompanyAgeYears(registration.founded)} 年）`
+                        核准設立：{activeRegistration.founded}
+                        {computeCompanyAgeYears(activeRegistration.founded) !== null
+                          ? `（成立 ${computeCompanyAgeYears(activeRegistration.founded)} 年）`
                           : ""}
                       </span>
                     )}
-                    {registration.updated && <span>最後核准變更：{registration.updated}</span>}
-                    {registration.authority && <span>登記機關：{registration.authority}</span>}
-                    {registration.rep && <span>代表人：{registration.rep}</span>}
+                    {activeRegistration.updated && <span>最後核准變更：{activeRegistration.updated}</span>}
+                    {activeRegistration.authority && <span>登記機關：{activeRegistration.authority}</span>}
+                    {activeRegistration.rep && <span>代表人：{activeRegistration.rep}</span>}
                   </div>
-                  {registration.addr && (
-                    <div className="mt-1 text-xs text-[#6B5B38]">地址：{registration.addr}</div>
+                  {activeRegistration.addr && (
+                    <div className="mt-1 text-xs text-[#6B5B38]">地址：{activeRegistration.addr}</div>
                   )}
                 </div>
 
                 <a
-                  href={companyNetworkUrl(registration.taxId, registration.name)}
+                  href={companyNetworkUrl(activeRegistration.taxId, activeRegistration.name)}
                   target="_blank"
                   rel="noreferrer"
                   className="inline-flex items-center gap-1.5 rounded-lg border border-[#DDC58B] bg-[#FFF0CC] px-3 py-1.5 text-xs font-semibold text-[#9A3412] hover:bg-[#FDE68A]"
@@ -458,38 +466,38 @@ export default function CompetitiveIntel({
                 <div className="rounded-xl border border-[#E6D2A3] bg-[#FFF5DC] p-3.5">
                   <div className="text-xs font-semibold text-[#6B5B38]">資本總額</div>
                   <div className="mt-1 text-lg font-bold text-[#2B251A]">
-                    {registration.capital ? formatCompactMoney(registration.capital) : "未公開"}
+                    {activeRegistration.capital ? formatCompactMoney(activeRegistration.capital) : "未公開"}
                   </div>
-                  {registration.capital ? (
+                  {activeRegistration.capital ? (
                     <div className="font-mono text-xs text-[#6B5B38]">
-                      NT$ {formatMoney(registration.capital)}
+                      NT$ {formatMoney(activeRegistration.capital)}
                     </div>
                   ) : null}
                 </div>
                 <div className="rounded-xl border border-[#E6D2A3] bg-[#FFF5DC] p-3.5">
                   <div className="text-xs font-semibold text-[#6B5B38]">實收資本額</div>
                   <div className="mt-1 text-lg font-bold text-[#2B251A]">
-                    {registration.paid_in_capital ? formatCompactMoney(registration.paid_in_capital) : "-"}
+                    {activeRegistration.paid_in_capital ? formatCompactMoney(activeRegistration.paid_in_capital) : "-"}
                   </div>
-                  {registration.paid_in_capital ? (
+                  {activeRegistration.paid_in_capital ? (
                     <div className="font-mono text-xs text-[#6B5B38]">
-                      NT$ {formatMoney(registration.paid_in_capital)}
+                      NT$ {formatMoney(activeRegistration.paid_in_capital)}
                     </div>
                   ) : null}
                 </div>
                 <div className="rounded-xl border border-[#E6D2A3] bg-[#FFF5DC] p-3.5">
                   <div className="text-xs font-semibold text-[#6B5B38]">統一發票使用註記</div>
                   <div className="mt-1 text-lg font-bold text-[#2B251A]">
-                    {registration.use_invoice === true ? "使用統一發票" : registration.use_invoice === false ? "免用統一發票" : "-"}
+                    {activeRegistration.use_invoice === true ? "使用統一發票" : activeRegistration.use_invoice === false ? "免用統一發票" : "-"}
                   </div>
                 </div>
               </div>
 
-              {Array.isArray(registration.tax_industries) && registration.tax_industries.length > 0 && (
+              {Array.isArray(activeRegistration.tax_industries) && activeRegistration.tax_industries.length > 0 && (
                 <div>
                   <div className="mb-1.5 text-xs font-semibold text-[#6B5B38]">財政部稅籍營業項目</div>
                   <div className="flex flex-wrap gap-1.5">
-                    {registration.tax_industries.map((item, idx) => (
+                    {activeRegistration.tax_industries.map((item, idx) => (
                       <span
                         key={`${item}-${idx}`}
                         className="rounded-lg border border-[#E6D2A3] bg-[#FFF9E8] px-2.5 py-1 text-xs text-[#4A3F2B]"
@@ -501,13 +509,13 @@ export default function CompetitiveIntel({
                 </div>
               )}
 
-              {Array.isArray(registration.directors) && registration.directors.length > 0 && (
+              {Array.isArray(activeRegistration.directors) && activeRegistration.directors.length > 0 && (
                 <div>
                   <div className="mb-1.5 text-xs font-semibold text-[#6B5B38]">
-                    主要董監事（{registration.directors.length} 位）
+                    主要董監事（{activeRegistration.directors.length} 位）
                   </div>
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
-                    {registration.directors.slice(0, 8).map((d, idx) => (
+                    {activeRegistration.directors.slice(0, 8).map((d, idx) => (
                       <div
                         key={`${d.name || idx}-${idx}`}
                         className="flex items-center justify-between rounded-lg border border-[#E6D2A3] bg-[#FFF5DC]/80 px-3 py-1.5 text-xs"
@@ -551,19 +559,19 @@ export default function CompetitiveIntel({
                   <span className="rounded-lg bg-[#FFF0CC] px-2 py-0.5 font-mono text-xs text-[#9A3412]">
                     Shard #{profile.shard}
                   </span>
-                  {registration?.status && (
+                  {activeRegistration?.status && (
                     <span
                       className={`rounded-lg px-2 py-0.5 text-xs font-semibold ring-1 ${
-                        /解散|廢止|撤銷|歇業|停業/.test(registration.status)
+                        /解散|廢止|撤銷|歇業|停業/.test(activeRegistration.status)
                           ? "bg-rose-50 text-rose-700 ring-rose-200"
                           : "bg-emerald-50 text-emerald-700 ring-emerald-200"
                       }`}
                     >
-                      {registration.status}
+                      {activeRegistration.status}
                     </span>
                   )}
                   {(() => {
-                    const ageYears = computeCompanyAgeYears(registration?.founded);
+                    const ageYears = computeCompanyAgeYears(activeRegistration?.founded);
                     if (ageYears === null || ageYears >= 1) return null;
                     return (
                       <span className="inline-flex items-center gap-1 rounded-lg bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-800 ring-1 ring-amber-200">
@@ -573,25 +581,25 @@ export default function CompetitiveIntel({
                     );
                   })()}
                 </div>
-                {registration && (
+                {activeRegistration && (
                   <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#5C5038]">
-                    {registration.founded && (
+                    {activeRegistration.founded && (
                       <span>
-                        設立：{registration.founded}
-                        {computeCompanyAgeYears(registration.founded) !== null
-                          ? `（成立 ${computeCompanyAgeYears(registration.founded)} 年）`
+                        設立：{activeRegistration.founded}
+                        {computeCompanyAgeYears(activeRegistration.founded) !== null
+                          ? `（成立 ${computeCompanyAgeYears(activeRegistration.founded)} 年）`
                           : ""}
                       </span>
                     )}
-                    {registration.capital ? (
+                    {activeRegistration.capital ? (
                       <span>
-                        登記資本：NT$ {formatMoney(registration.capital)}
+                        登記資本：NT$ {formatMoney(activeRegistration.capital)}
                       </span>
                     ) : null}
-                    {registration.rep && <span>代表人：{registration.rep}</span>}
-                    {Array.isArray(registration.tax_industries) && registration.tax_industries.length > 0 && (
+                    {activeRegistration.rep && <span>代表人：{activeRegistration.rep}</span>}
+                    {Array.isArray(activeRegistration.tax_industries) && activeRegistration.tax_industries.length > 0 && (
                       <span className="text-[#6B5B38]">
-                        稅籍營業：{registration.tax_industries.slice(0, 2).join("、")}
+                        稅籍營業：{activeRegistration.tax_industries.slice(0, 2).join("、")}
                       </span>
                     )}
                   </div>
@@ -674,7 +682,7 @@ export default function CompetitiveIntel({
 
               <div className="rounded-xl border border-[#E6D2A3] bg-gradient-to-br from-[#FFEDD5] to-[#FFFEFA] p-4">
                 <div className="flex items-center justify-between text-xs font-semibold text-[#9A3412]">
-                  <span>得標平均底價落點</span>
+                  <span>得標平均底價落點（全期）</span>
                   <TrendingUp className="h-4 w-4" />
                 </div>
                 <div className="mt-1.5 text-2xl font-extrabold text-[#2B251A]">
@@ -834,10 +842,10 @@ export default function CompetitiveIntel({
                                         c.title
                                       )}
                                     </div>
-                                    {(c.my_reason || c.my_score !== null || c.their_score !== null) && (
+                                    {(c.my_reason || c.my_score != null || c.their_score != null) && (
                                       <div className="mt-1.5 flex flex-wrap gap-3 rounded bg-[#FFF9E8] px-2.5 py-1 text-[#5C5038]">
                                         {c.my_reason && <span>備註/原因：{c.my_reason}</span>}
-                                        {(c.my_score !== null || c.their_score !== null) && (
+                                        {(c.my_score != null || c.their_score != null) && (
                                           <span className="font-mono">
                                             評選分數：我方 {c.my_score ?? "-"} vs 對手 {c.their_score ?? "-"}
                                           </span>
@@ -944,7 +952,7 @@ export default function CompetitiveIntel({
                             {loss.my_reason}
                           </span>
                         )}
-                        {(loss.my_score !== null || loss.winner_score !== null) && (
+                        {(loss.my_score != null || loss.winner_score != null) && (
                           <span className="rounded-md bg-[#FFF0CC] px-2 py-0.5 font-mono text-[#4A3F2B]">
                             分數：我方 {loss.my_score ?? "-"} / 得標者 {loss.winner_score ?? "-"}
                           </span>

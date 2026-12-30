@@ -17,6 +17,7 @@ import {
   Search,
   Swords,
   TrendingUp,
+  X,
 } from "lucide-react";
 import {
   awardsToCsv,
@@ -95,11 +96,24 @@ function readStoredApiKey() {
   }
 }
 
-export default function AwardsExplorer({ onSelectCompany, onOpenDateTenders }) {
+function maskApiKey(key, tailDots = 22) {
+  const s = String(key || "");
+  if (!s) return "";
+  if (s.length <= 14) return "•".repeat(Math.max(8, s.length));
+  return `${s.slice(0, 14)}${"•".repeat(tailDots)}`;
+}
+
+export default function AwardsExplorer({
+  selectedDate: controlledDate,
+  onSelectDate,
+  onActiveDayMetaChange,
+  onSelectCompany,
+  onOpenDateTenders,
+}) {
   const [payload, setPayload] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [selectedDate, setSelectedDate] = useState("");
+  const [selectedDate, setSelectedDate] = useState(controlledDate || "");
   const [listedMode, setListedMode] = useState("listed_group");
   const [matchType, setMatchType] = useState("不限");
   const [category, setCategory] = useState("不限");
@@ -112,31 +126,57 @@ export default function AwardsExplorer({ onSelectCompany, onOpenDateTenders }) {
   const [copiedId, setCopiedId] = useState("");
   const [showApiBox, setShowApiBox] = useState(true);
   const [apiKey, setApiKey] = useState(() => readStoredApiKey());
+  const [keyInput, setKeyInput] = useState("");
+  const [showKeyInput, setShowKeyInput] = useState(false);
   const [revealKey, setRevealKey] = useState(false);
   const [keyStatus, setKeyStatus] = useState(null);
   const [keyLoading, setKeyLoading] = useState(false);
   const [keyMessage, setKeyMessage] = useState("");
   const ime = useImeGuard();
 
-  const fetchGatewayJson = async (path, options) => {
+  useEffect(() => {
+    if (controlledDate && String(controlledDate) !== String(selectedDate)) {
+      setSelectedDate(String(controlledDate));
+    }
+  }, [controlledDate]);
+
+  const fetchGatewayJson = async (path, options = {}) => {
+    const method = String(options.method || "GET").toUpperCase();
     const primaryUrl = `${TENDER_API_BASE}${path}`;
+    let shouldFallback = false;
     try {
       const res = await fetch(primaryUrl, options);
       const ctype = (res.headers.get("Content-Type") || "").toLowerCase();
-      if (res.status !== 404 && ctype.includes("application/json")) {
+      if (ctype.includes("application/json")) {
         return { res, data: await res.json() };
       }
-    } catch {
-      // fall through to fallback gateway
+      // Only fall back on non-JSON 404/405 (e.g. stale GitHub Pages edge before Worker route)
+      if (res.status === 404 || res.status === 405) {
+        shouldFallback = true;
+      } else {
+        return { res, data: null };
+      }
+    } catch (err) {
+      // Never replay state-changing POST requests blindly on network/timeout errors
+      if (method === "GET") {
+        shouldFallback = true;
+      } else {
+        throw err;
+      }
+    }
+    if (!shouldFallback) {
+      throw new Error("API 閘道回應異常");
     }
     const fallbackUrl = `https://tender-api.david888.com${path}`;
     const res = await fetch(fallbackUrl, options);
-    return { res, data: await res.json() };
+    const ctype = (res.headers.get("Content-Type") || "").toLowerCase();
+    return { res, data: ctype.includes("application/json") ? await res.json() : null };
   };
 
   const clearStoredApiKey = () => {
     setApiKey("");
     setKeyStatus(null);
+    setKeyMessage("");
     try {
       window.localStorage.removeItem(LS_API_KEY);
     } catch {
@@ -155,11 +195,14 @@ export default function AwardsExplorer({ onSelectCompany, onOpenDateTenders }) {
       });
       if (res.status === 401) {
         clearStoredApiKey();
-        setKeyMessage("本機保存的 API Key 已失效或不存在，請重新領取或輸入有效 Key。");
+        setKeyMessage("此 API Key 無效或不存在，請確認金鑰內容或重新領取。");
       } else if (!res.ok) {
         setKeyMessage(data?.message || `查詢額度失敗 (HTTP ${res.status})`);
       } else {
         setKeyStatus(data);
+        if (data?.status && data.status !== "active") {
+          setKeyMessage(`此 API Key 目前狀態為「${data.status}」，暫時無法呼叫付費／計次端點。`);
+        }
       }
     } catch {
       setKeyMessage("無法連線至 API 閘道查詢額度，請稍後重試。");
@@ -168,10 +211,31 @@ export default function AwardsExplorer({ onSelectCompany, onOpenDateTenders }) {
     }
   };
 
+  const handleApplyManualKey = async (e) => {
+    e?.preventDefault?.();
+    const trimmed = keyInput.trim();
+    if (!trimmed) return;
+    let storageWarning = "";
+    try {
+      window.localStorage.setItem(LS_API_KEY, trimmed);
+    } catch {
+      storageWarning = "（本瀏覽器限制本機儲存，重整頁面後需重新貼上）";
+    }
+    setApiKey(trimmed);
+    setKeyInput("");
+    setShowKeyInput(false);
+    setRevealKey(false);
+    await refreshKeyStatus(trimmed);
+    if (storageWarning) {
+      setKeyMessage((prev) => (prev ? `${prev} ${storageWarning}` : `已套用 API Key ${storageWarning}`));
+    }
+  };
+
   const handleIssueDeviceKey = async () => {
     const deviceId = getOrCreateDeviceId();
     if (!deviceId) {
-      setKeyMessage("瀏覽器限制本機儲存，無法產生裝置識別碼。");
+      setKeyMessage("瀏覽器限制本機儲存，無法產生裝置識別碼；若已有 Key 可改用下方「貼上既有 Key」。");
+      setShowKeyInput(true);
       return;
     }
     setKeyLoading(true);
@@ -186,17 +250,21 @@ export default function AwardsExplorer({ onSelectCompany, onOpenDateTenders }) {
         setKeyMessage(data?.message || `領取失敗 (HTTP ${res.status})`);
         return;
       }
-      if (data.api_key) {
+      let storageWarning = "";
+      if (data?.api_key) {
         setApiKey(data.api_key);
         setRevealKey(true);
+        setShowKeyInput(false);
         try {
           window.localStorage.setItem(LS_API_KEY, data.api_key);
         } catch {
-          // ignore storage quota errors
+          storageWarning = " 請務必立即複製保存此 Key（本瀏覽器限制本機儲存，重整後將不會保留）。";
         }
+      } else if (data?.already_exists) {
+        setShowKeyInput(true);
       }
       setKeyStatus(data);
-      setKeyMessage(data.message || "");
+      setKeyMessage(`${data?.message || ""}${storageWarning}`.trim());
     } catch {
       setKeyMessage("連線 API 閘道失敗，請稍後再試。");
     } finally {
@@ -218,9 +286,14 @@ export default function AwardsExplorer({ onSelectCompany, onOpenDateTenders }) {
       .then((data) => {
         if (cancelled) return;
         setPayload(data || null);
-        const dates = data?.dates || (data?.date ? [data.date] : []);
-        if (dates.length > 0) {
-          setSelectedDate(String(dates[0]));
+        const availDates = (data?.dates || (data?.date ? [data.date] : [])).map(String);
+        if (availDates.length > 0) {
+          const preferred =
+            controlledDate && availDates.includes(String(controlledDate))
+              ? String(controlledDate)
+              : availDates[0];
+          setSelectedDate(preferred);
+          onSelectDate?.(preferred);
         }
       })
       .catch((err) => {
@@ -236,12 +309,13 @@ export default function AwardsExplorer({ onSelectCompany, onOpenDateTenders }) {
   }, []);
 
   const dates = useMemo(() => {
-    if (Array.isArray(payload?.dates) && payload.dates.length > 0) return payload.dates;
-    if (payload?.date) return [payload.date];
+    if (Array.isArray(payload?.dates) && payload.dates.length > 0) return payload.dates.map(String);
+    if (payload?.date) return [String(payload.date)];
     return [];
   }, [payload]);
 
   const activeDate = selectedDate || (dates[0] ? String(dates[0]) : "");
+  const isLatestDate = Boolean(activeDate && dates[0] && String(activeDate) === String(dates[0]));
 
   const dayStats = useMemo(() => {
     if (Array.isArray(payload?.daily_stats)) {
@@ -261,6 +335,15 @@ export default function AwardsExplorer({ onSelectCompany, onOpenDateTenders }) {
   const listedTickerChips = useMemo(() => {
     return buildListedTickerChips(dayItems, tickerSort);
   }, [dayItems, tickerSort]);
+
+  useEffect(() => {
+    if (!activeDate || !onActiveDayMetaChange) return;
+    onActiveDayMetaChange({
+      date: activeDate,
+      listedCount: dayStats?.listed_group_winners_count ?? listedTickerChips.length,
+      isLatest: isLatestDate,
+    });
+  }, [activeDate, dayStats, listedTickerChips.length, isLatestDate, onActiveDayMetaChange]);
 
   const filtered = useMemo(() => {
     return filterAwardWinners(dayItems, {
@@ -302,19 +385,43 @@ export default function AwardsExplorer({ onSelectCompany, onOpenDateTenders }) {
     document.body.appendChild(a);
     a.click();
     a.remove();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const copyText = (id, text) => {
-    navigator.clipboard?.writeText(text).then(() => {
-      setCopiedId(id);
-      setTimeout(() => setCopiedId((prev) => (prev === id ? "" : prev)), 2000);
-    });
+    navigator.clipboard
+      ?.writeText(text)
+      .then(() => {
+        setCopiedId(id);
+        setTimeout(() => setCopiedId((prev) => (prev === id ? "" : prev)), 2000);
+      })
+      .catch(() => {});
   };
 
   const handleDateChange = (nextDate) => {
     setSelectedDate(nextDate);
+    onSelectDate?.(nextDate);
     setStockCode("");
+    setPage(1);
+  };
+
+  const handleChipClick = (chip, isActive) => {
+    const nextCode = isActive ? "" : chip.code;
+    setStockCode(nextCode);
+    if (nextCode) {
+      const chipRows = dayItems.filter((it) => String(it.stock_code || "") === nextCode);
+      const modeCompatible =
+        listedMode === "listed_group" ||
+        (listedMode === "TWSE" && chip.market === "TWSE") ||
+        (listedMode === "TPEx" && chip.market === "TPEx") ||
+        (listedMode === "listed_direct" && chipRows.some((it) => it.is_listed));
+      if (!modeCompatible) {
+        setListedMode("listed_group");
+      }
+      if (matchType !== "不限" && !chipRows.some((it) => it.listed_match_type === matchType)) {
+        setMatchType("不限");
+      }
+    }
     setPage(1);
   };
 
@@ -326,7 +433,9 @@ export default function AwardsExplorer({ onSelectCompany, onOpenDateTenders }) {
           <div>
             <h2 className="flex items-center gap-2 text-base font-bold text-[#2B251A]">
               <Award className="h-5 w-5 text-[#B45309]" />
-              今日決標得標與上市櫃集團追蹤
+              {isLatestDate || !activeDate
+                ? "今日決標得標與上市櫃集團追蹤"
+                : `${formatDate(activeDate)} 決標得標與上市櫃集團追蹤`}
             </h2>
             <p className="mt-0.5 text-xs text-[#6B5B38]">
               整合「政府採購網決標廠商（主體＋分公司＋子公司）」與「台灣公司網 TWSE／TPEx 上市櫃統編關聯圖」，供股市影響評估與外部程式串接。
@@ -374,48 +483,54 @@ export default function AwardsExplorer({ onSelectCompany, onOpenDateTenders }) {
 
         {/* Daily KPI Strip */}
         {dayStats && (
-          <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
             <div className="rounded-xl border border-[#EFE1B8] bg-[#FFF9E8] px-3.5 py-3">
               <div className="text-xs text-[#6B5B38]">當日決標標案數</div>
-              <div className="mt-0.5 text-xl font-extrabold text-[#2B251A]">
+              <div className="mt-0.5 whitespace-nowrap text-xl font-extrabold text-[#2B251A]">
                 {(dayStats.award_tenders_count ?? 0).toLocaleString("zh-TW")}
                 <span className="ml-1 text-xs font-normal text-[#6B5B38]">件</span>
               </div>
-              <div className="mt-0.5 text-xs text-[#6B5B38]">
-                決標總額 {formatCompactMoney(dayStats.total_award_amount || 0)}
+              <div className="mt-0.5 text-[11px] leading-snug text-[#6B5B38] sm:text-xs">
+                決標總額 <span className="whitespace-nowrap">{formatCompactMoney(dayStats.total_award_amount || 0)}</span>
               </div>
             </div>
 
             <div className="rounded-xl border border-[#EFE1B8] bg-[#FFF9E8] px-3.5 py-3">
               <div className="text-xs text-[#6B5B38]">得標廠商家數（去重）</div>
-              <div className="mt-0.5 text-xl font-extrabold text-[#2B251A]">
+              <div className="mt-0.5 whitespace-nowrap text-xl font-extrabold text-[#2B251A]">
                 {(dayStats.unique_winners_count ?? 0).toLocaleString("zh-TW")}
                 <span className="ml-1 text-xs font-normal text-[#6B5B38]">家</span>
               </div>
-              <div className="mt-0.5 text-xs text-[#6B5B38]">
-                共 {(dayStats.total_win_records ?? 0).toLocaleString("zh-TW")} 筆得標紀錄
+              <div className="mt-0.5 text-[11px] leading-snug text-[#6B5B38] sm:text-xs">
+                共 <span className="whitespace-nowrap">{(dayStats.total_win_records ?? 0).toLocaleString("zh-TW")} 筆</span>得標紀錄
               </div>
             </div>
 
             <div className="rounded-xl border border-[#FFB010]/60 bg-[#FFF0CC] px-3.5 py-3">
               <div className="text-xs font-semibold text-[#9A3412]">上市櫃本體＋分公司</div>
-              <div className="mt-0.5 text-xl font-extrabold text-[#9A3412]">
+              <div className="mt-0.5 whitespace-nowrap text-xl font-extrabold text-[#9A3412]">
                 {(dayStats.listed_winners_count ?? 0).toLocaleString("zh-TW")}
                 <span className="ml-1 text-xs font-semibold">家</span>
               </div>
-              <div className="mt-0.5 text-xs text-[#7C2D12]">
-                主體 {dayStats.listed_direct_winners_count ?? 0} 筆 · 分公司 {dayStats.listed_branch_winners_count ?? 0} 筆
+              <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[11px] leading-snug text-[#7C2D12] sm:text-xs">
+                <span className="whitespace-nowrap">主體 {dayStats.listed_direct_winners_count ?? 0} 筆</span>
+                <span>·</span>
+                <span className="whitespace-nowrap">分公司 {dayStats.listed_branch_winners_count ?? 0} 筆</span>
               </div>
             </div>
 
             <div className="rounded-xl border border-emerald-300 bg-emerald-50/80 px-3.5 py-3">
               <div className="text-xs font-semibold text-emerald-900">含子公司（集團上市櫃）</div>
-              <div className="mt-0.5 text-xl font-extrabold text-emerald-800">
+              <div className="mt-0.5 whitespace-nowrap text-xl font-extrabold text-emerald-800">
                 {(dayStats.listed_group_winners_count ?? 0).toLocaleString("zh-TW")}
                 <span className="ml-1 text-xs font-semibold">家股票</span>
               </div>
-              <div className="mt-0.5 text-xs text-emerald-800">
-                上市 {dayStats.twse_winners_count ?? 0} · 上櫃 {dayStats.tpex_winners_count ?? 0} · 子公司 {dayStats.listed_subsidiary_winners_count ?? 0} 筆
+              <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[11px] leading-snug text-emerald-800 sm:text-xs">
+                <span className="whitespace-nowrap">上市 {dayStats.twse_winners_count ?? 0}</span>
+                <span>·</span>
+                <span className="whitespace-nowrap">上櫃 {dayStats.tpex_winners_count ?? 0}</span>
+                <span>·</span>
+                <span className="whitespace-nowrap">子公司 {dayStats.listed_subsidiary_winners_count ?? 0} 筆</span>
               </div>
             </div>
           </div>
@@ -513,14 +628,10 @@ export default function AwardsExplorer({ onSelectCompany, onOpenDateTenders }) {
                       chip.exclusiveTotal > 0
                         ? `獨得金額合計 ${formatMoney(chip.exclusiveTotal)} 元（${chip.winCount} 筆）`
                         : chip.maxTenderAmount > 0
-                          ? `共同決標案總額 ${formatMoney(chip.maxTenderAmount)} 元（${chip.winCount} 筆）`
+                          ? `最大共同決標案總額 ${formatMoney(chip.maxTenderAmount)} 元（${chip.winCount} 筆）`
                           : `${chip.code} ${chip.alias}`
                     }
-                    onClick={() => {
-                      setStockCode(active ? "" : chip.code);
-                      if (listedMode === "all") setListedMode("listed_group");
-                      setPage(1);
-                    }}
+                    onClick={() => handleChipClick(chip, active)}
                     className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold transition ${
                       active
                         ? "border-[#2B251A] bg-[#2B251A] text-[#FFB010]"
@@ -560,6 +671,7 @@ export default function AwardsExplorer({ onSelectCompany, onOpenDateTenders }) {
               type="button"
               onClick={() => {
                 setListedMode(m.id);
+                setStockCode("");
                 setPage(1);
               }}
               className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
@@ -672,7 +784,7 @@ export default function AwardsExplorer({ onSelectCompany, onOpenDateTenders }) {
             {/* Device API Key Console */}
             <div className="rounded-xl border border-[#5C5038] bg-[#1E1911] p-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <KeyRound className="h-4 w-4 text-[#FFB010]" />
                   <span className="text-xs font-bold text-[#FFF9E8]">本裝置 API Key 與額度</span>
                   {keyStatus?.plan && (
@@ -680,18 +792,32 @@ export default function AwardsExplorer({ onSelectCompany, onOpenDateTenders }) {
                       {keyStatus.plan === "free_device" ? "裝置試用方案" : keyStatus.plan}
                     </span>
                   )}
+                  {keyStatus?.status && keyStatus.status !== "active" && (
+                    <span className="rounded-full border border-rose-400/50 bg-rose-500/20 px-2 py-0.5 font-mono text-[11px] font-semibold text-rose-200">
+                      已停用 ({keyStatus.status})
+                    </span>
+                  )}
                 </div>
 
                 {!apiKey ? (
-                  <button
-                    type="button"
-                    disabled={keyLoading}
-                    onClick={handleIssueDeviceKey}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#FFB010] px-3 py-1.5 text-xs font-bold text-[#2B251A] shadow-sm transition hover:bg-[#ffc13d] disabled:opacity-60"
-                  >
-                    <KeyRound className="h-3.5 w-3.5" />
-                    {keyLoading ? "核發中..." : "領取本裝置 API Key（含 1,000 次試用額度）"}
-                  </button>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={keyLoading}
+                      onClick={handleIssueDeviceKey}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#FFB010] px-3 py-1.5 text-xs font-bold text-[#2B251A] shadow-sm transition hover:bg-[#ffc13d] disabled:opacity-60"
+                    >
+                      <KeyRound className="h-3.5 w-3.5" />
+                      {keyLoading ? "核發中..." : "領取本裝置 API Key（含 1,000 次試用額度）"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowKeyInput((v) => !v)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[#5C5038] bg-[#2B251A] px-2.5 py-1.5 text-xs font-medium text-[#FFF0CC] hover:bg-[#3d3425]"
+                    >
+                      {showKeyInput ? "取消貼上" : "貼上既有 Key"}
+                    </button>
+                  </div>
                 ) : (
                   <div className="flex flex-wrap items-center gap-1.5">
                     <button
@@ -723,14 +849,34 @@ export default function AwardsExplorer({ onSelectCompany, onOpenDateTenders }) {
                       <RefreshCw className={`h-3 w-3 ${keyLoading ? "animate-spin" : ""}`} />
                       更新餘額
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowKeyInput((v) => !v)}
+                      className="inline-flex items-center gap-1 rounded-md border border-[#5C5038] bg-[#2B251A] px-2 py-1 text-xs font-medium text-[#E6D2A3] hover:bg-[#3d3425]"
+                    >
+                      更換 Key
+                    </button>
+                    <button
+                      type="button"
+                      onClick={clearStoredApiKey}
+                      title="清除本機保存的 Key"
+                      className="inline-flex items-center gap-1 rounded-md border border-[#5C5038] bg-[#2B251A] px-2 py-1 text-xs font-medium text-[#E6D2A3] hover:bg-rose-950/60 hover:text-rose-200"
+                    >
+                      <X className="h-3 w-3" />
+                      清除
+                    </button>
                   </div>
                 )}
               </div>
 
-              {apiKey && (
+              {(apiKey || keyStatus) && (
                 <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#4a3f2d] bg-[#14100b] px-3 py-2">
                   <code className="overflow-x-auto font-mono text-xs text-[#FFB010] select-all">
-                    {revealKey ? apiKey : `${apiKey.slice(0, 14)}${"•".repeat(22)}`}
+                    {apiKey
+                      ? revealKey
+                        ? apiKey
+                        : maskApiKey(apiKey, 22)
+                      : keyStatus?.key_prefix || "已領取過（請貼上原保存的 Key）"}
                   </code>
                   {keyStatus && (
                     <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-[#E6D2A3]">
@@ -751,6 +897,31 @@ export default function AwardsExplorer({ onSelectCompany, onOpenDateTenders }) {
                     </div>
                   )}
                 </div>
+              )}
+
+              {showKeyInput && (
+                <form
+                  onSubmit={handleApplyManualKey}
+                  className="mt-2.5 flex flex-wrap items-center gap-2 rounded-lg border border-[#5C5038] bg-[#14100b] p-2"
+                >
+                  <input
+                    type="text"
+                    value={keyInput}
+                    onChange={(e) => setKeyInput(e.target.value)}
+                    onCompositionStart={ime.onCompositionStart}
+                    onCompositionEnd={ime.onCompositionEnd}
+                    onKeyDown={ime.onKeyDown}
+                    placeholder="貼上既有的 tt_live_... API Key"
+                    className="min-w-0 flex-1 rounded-md border border-[#4a3f2d] bg-[#1E1911] px-2.5 py-1.5 font-mono text-xs text-[#FFF9E8] placeholder:text-[#8C7A58] focus:border-[#FFB010] focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!keyInput.trim() || keyLoading}
+                    className="rounded-md bg-[#FFB010] px-3 py-1.5 text-xs font-bold text-[#2B251A] hover:bg-[#ffc13d] disabled:opacity-50"
+                  >
+                    套用並驗證
+                  </button>
+                </form>
               )}
 
               {keyMessage && (
@@ -776,7 +947,7 @@ export default function AwardsExplorer({ onSelectCompany, onOpenDateTenders }) {
                 const tokenForDisplay = apiKey
                   ? revealKey
                     ? apiKey
-                    : `${apiKey.slice(0, 14)}••••••••`
+                    : maskApiKey(apiKey, 8)
                   : "YOUR_API_KEY";
                 const curlCopy = `curl -s -H "Authorization: Bearer ${tokenForCopy}" "${ep.url}"`;
                 const curlDisplay = `curl -s -H "Authorization: Bearer ${tokenForDisplay}" "${ep.url}"`;
@@ -863,7 +1034,9 @@ export default function AwardsExplorer({ onSelectCompany, onOpenDateTenders }) {
               const displayAmount = item.exclusive_amount ?? item.winner_amount ?? item.award_amount;
               const isTpex = item.stock_market === "TPEx";
               const parent = item.parent_listed?.[0];
-              const companyKey = item.tax_id || `NAME:${item.company_name}`;
+              const companyKey = /^\d{8}$/.test(String(item.tax_id || ""))
+                ? String(item.tax_id)
+                : `NAME:${item.company_name}`;
               return (
                 <article
                   key={`${item.filename}-${item.tax_id || item.company_name}-${idx}`}
@@ -904,7 +1077,7 @@ export default function AwardsExplorer({ onSelectCompany, onOpenDateTenders }) {
                         )}
                         {item.is_joint_award && (
                           <span className="rounded-md bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900">
-                            {item.winner_amount
+                            {item.winner_amount != null
                               ? `複數／分項決標（共 ${item.winners_count} 家）`
                               : `共同決標（共 ${item.winners_count} 家 · 未分拆）`}
                           </span>
@@ -948,7 +1121,7 @@ export default function AwardsExplorer({ onSelectCompany, onOpenDateTenders }) {
                         </span>
                         <span className="font-mono text-[#6B5B38]">
                           案號 {item.job_number || "-"}
-                          {item.floor_ratio ? ` · 得標/底價 ${item.floor_ratio}%` : ""}
+                          {item.floor_ratio != null ? ` · 得標/底價 ${item.floor_ratio}%` : ""}
                         </span>
                       </div>
 
@@ -992,24 +1165,27 @@ export default function AwardsExplorer({ onSelectCompany, onOpenDateTenders }) {
                     <div className="shrink-0 rounded-xl bg-[#FFF0CC]/70 px-4 py-2.5 text-right ring-1 ring-[#FDE68A]">
                       <div className="text-xs font-medium text-[#9A3412]">
                         {item.is_joint_award
-                          ? item.winner_amount
+                          ? item.winner_amount != null
                             ? "本廠得標金額"
                             : "全案決標總額（未分拆）"
                           : "決標金額"}
                       </div>
                       <div className="text-base font-extrabold text-[#7C2D12]">
-                        {displayAmount ? formatCompactMoney(displayAmount) : "未公開"}
+                        {displayAmount != null ? formatCompactMoney(displayAmount) : "未公開"}
                       </div>
-                      {displayAmount > 0 && (
+                      {displayAmount != null && displayAmount > 0 && (
                         <div className="font-mono text-xs text-[#6B5B38]">
                           NT$ {formatMoney(displayAmount)}
                         </div>
                       )}
-                      {item.is_joint_award && item.winner_amount && item.award_amount && item.winner_amount !== item.award_amount && (
-                        <div className="mt-0.5 text-[11px] text-[#6B5B38]">
-                          全案總額 {formatCompactMoney(item.award_amount)}
-                        </div>
-                      )}
+                      {item.is_joint_award &&
+                        item.winner_amount != null &&
+                        item.award_amount != null &&
+                        item.winner_amount !== item.award_amount && (
+                          <div className="mt-0.5 text-[11px] text-[#6B5B38]">
+                            全案總額 {formatCompactMoney(item.award_amount)}
+                          </div>
+                        )}
                     </div>
                   </div>
                 </article>

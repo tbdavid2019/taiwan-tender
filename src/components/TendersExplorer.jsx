@@ -102,6 +102,15 @@ export default function TendersExplorer({
     return ["不限", ...Array.from(set).sort()];
   }, [records]);
 
+  useEffect(() => {
+    setFilters((prev) => {
+      const nextType = typeOptions.includes(prev.type) ? prev.type : "不限";
+      const nextMethod = awardMethodOptions.includes(prev.awardMethod) ? prev.awardMethod : "不限";
+      if (nextType === prev.type && nextMethod === prev.awardMethod) return prev;
+      return { ...prev, type: nextType, awardMethod: nextMethod };
+    });
+  }, [typeOptions, awardMethodOptions]);
+
   const filtered = useMemo(() => {
     return filterTenders(records, filters);
   }, [records, filters]);
@@ -151,7 +160,7 @@ export default function TendersExplorer({
     document.body.appendChild(a);
     a.click();
     a.remove();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const selectedMeta = manifest?.dates?.[selectedDate];
@@ -314,43 +323,43 @@ export default function TendersExplorer({
         </div>
 
         {/* Summary KPI Strip */}
-        <div className="mt-4 grid grid-cols-2 gap-3 border-t border-[#EFE1B8] pt-4 sm:grid-cols-4">
+        <div className="mt-4 grid grid-cols-2 gap-3 border-t border-[#EFE1B8] pt-4 lg:grid-cols-4">
           <div className="rounded-xl bg-[#FFF9E8] px-3.5 py-2.5">
             <div className="text-xs text-[#6B5B38]">符合篩選標案</div>
-            <div className="text-lg font-bold text-[#2B251A]">
+            <div className="whitespace-nowrap text-lg font-bold text-[#2B251A]">
               {stats.count.toLocaleString("zh-TW")}{" "}
               <span className="text-xs font-normal text-[#6B5B38]">/ {records.length.toLocaleString("zh-TW")}</span>
             </div>
           </div>
           <div className="rounded-xl bg-[#FFF9E8] px-3.5 py-2.5">
             <div className="text-xs text-[#6B5B38]">決標 / 更正決標</div>
-            <div className="text-lg font-bold text-[#9A3412]">{stats.awards.toLocaleString("zh-TW")} 件</div>
+            <div className="whitespace-nowrap text-lg font-bold text-[#9A3412]">{stats.awards.toLocaleString("zh-TW")} 件</div>
           </div>
           <div className="rounded-xl bg-[#FFF9E8] px-3.5 py-2.5">
             <div className="text-xs text-[#6B5B38]">合計預算金額</div>
-            <div className="text-lg font-bold text-[#2B251A]">{formatCompactMoney(stats.totalBudget)}</div>
+            <div className="whitespace-nowrap text-lg font-bold text-[#2B251A]">{formatCompactMoney(stats.totalBudget)}</div>
           </div>
           <div className="rounded-xl bg-[#FFF9E8] px-3.5 py-2.5">
             <div className="text-xs text-[#6B5B38]">合計決標金額</div>
-            <div className="text-lg font-bold text-emerald-700">{formatCompactMoney(stats.totalAward)}</div>
+            <div className="whitespace-nowrap text-lg font-bold text-emerald-700">{formatCompactMoney(stats.totalAward)}</div>
           </div>
         </div>
       </section>
 
       {/* Content */}
-      {loading && (
+      {(loading || !selectedDate) && (
         <div className="rounded-2xl border border-[#E6D2A3] bg-[#FFFEFA] p-12 text-center text-sm text-[#6B5B38]">
-          正在讀取 {formatDate(selectedDate)} 壓縮檔標案資料...
+          {selectedDate ? `正在讀取 ${formatDate(selectedDate)} 壓縮檔標案資料...` : "正在載入最新標案日期清單..."}
         </div>
       )}
 
-      {!loading && error && (
+      {!loading && selectedDate && error && (
         <div className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-sm text-rose-700">
           {error}
         </div>
       )}
 
-      {!loading && !error && (
+      {!loading && selectedDate && !error && (
         <section className="space-y-3">
           {pageItems.length === 0 ? (
             <div className="rounded-2xl border border-[#E6D2A3] bg-[#FFFEFA] p-10 text-center text-sm text-[#6B5B38]">
@@ -373,10 +382,10 @@ export default function TendersExplorer({
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span
                           className={`rounded-md px-2 py-0.5 text-xs font-semibold ${
-                            item.type?.includes("決標")
-                              ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200"
-                              : item.type?.includes("無法決標")
-                                ? "bg-amber-50 text-amber-700 ring-1 ring-amber-200"
+                            item.type?.includes("無法決標")
+                              ? "bg-amber-50 text-amber-700 ring-1 ring-amber-200"
+                              : item.type?.includes("決標")
+                                ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200"
                                 : "bg-[#FFF0CC] text-[#9A3412] ring-1 ring-[#DDC58B]"
                           }`}
                         >
@@ -420,7 +429,7 @@ export default function TendersExplorer({
                         <span className="inline-flex items-center gap-1">
                           <Building2 className="h-3.5 w-3.5 text-[#8C7A58]" />
                           {item.unit_name || "-"}
-                          {item.dept_name ? ` / ${item.dept_name}` : ""}
+                          {item.dept_name && item.dept_name !== item.unit_name ? ` / ${item.dept_name}` : ""}
                         </span>
                         <span className="font-mono text-[#6B5B38]">
                           機關代碼 {item.unit_id || "-"} · 案號 {item.job_number || "-"}
