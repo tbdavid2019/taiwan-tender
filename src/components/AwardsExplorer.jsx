@@ -29,7 +29,7 @@ import {
 import { useImeGuard } from "../lib/ime.js";
 
 const PAGE_SIZE = 50;
-const TENDER_API_BASE = "https://tender-api.david888.com";
+const TENDER_API_BASE = "https://taiwan-tender.david888.com";
 const LS_DEVICE_ID = "taiwan_tender_device_id";
 const LS_API_KEY = "taiwan_tender_api_key";
 

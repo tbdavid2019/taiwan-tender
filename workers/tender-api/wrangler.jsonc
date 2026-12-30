@@ -3,6 +3,16 @@
   "name": "taiwan-tender-api",
   "main": "worker.js",
   "compatibility_date": "2026-12-30",
+  "routes": [
+    {
+      "pattern": "taiwan-tender.david888.com/v1/*",
+      "zone_name": "david888.com"
+    },
+    {
+      "pattern": "tender-api.david888.com",
+      "custom_domain": true
+    }
+  ],
   "observability": {
     "enabled": true,
     "logs": {
