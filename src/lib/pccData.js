@@ -585,10 +585,13 @@ export function buildListedTickerChips(items, sortBy = "amount_desc") {
     };
     cur.winCount += 1;
     const excl = Number(r.exclusive_amount || 0);
-    if (excl > 0) cur.exclusiveTotal += excl;
+    if (excl > 0) {
+      cur.exclusiveTotal += excl;
+    } else if (r.is_joint_award) {
+      cur.jointCount += 1;
+    }
     const cand = Number(r.exclusive_amount || r.winner_amount || r.award_amount || 0);
     if (cand > cur.maxTenderAmount) cur.maxTenderAmount = cand;
-    if (r.is_joint_award) cur.jointCount += 1;
     if (r.listed_match_type === "direct") cur.hasDirect = true;
     if (r.listed_match_type === "branch") cur.hasBranch = true;
     if (r.listed_match_type === "subsidiary") cur.hasSub = true;

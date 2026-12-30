@@ -904,7 +904,9 @@ export default function AwardsExplorer({ onSelectCompany, onOpenDateTenders }) {
                         )}
                         {item.is_joint_award && (
                           <span className="rounded-md bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900">
-                            共同決標（共 {item.winners_count} 家）
+                            {item.winner_amount
+                              ? `複數／分項決標（共 ${item.winners_count} 家）`
+                              : `共同決標（共 ${item.winners_count} 家 · 未分拆）`}
                           </span>
                         )}
                       </div>
@@ -989,7 +991,11 @@ export default function AwardsExplorer({ onSelectCompany, onOpenDateTenders }) {
                     {/* Award Amount Highlight */}
                     <div className="shrink-0 rounded-xl bg-[#FFF0CC]/70 px-4 py-2.5 text-right ring-1 ring-[#FDE68A]">
                       <div className="text-xs font-medium text-[#9A3412]">
-                        {item.is_joint_award && !item.winner_amount ? "全案決標總額" : "決標金額"}
+                        {item.is_joint_award
+                          ? item.winner_amount
+                            ? "本廠得標金額"
+                            : "全案決標總額（未分拆）"
+                          : "決標金額"}
                       </div>
                       <div className="text-base font-extrabold text-[#7C2D12]">
                         {displayAmount ? formatCompactMoney(displayAmount) : "未公開"}
@@ -1001,7 +1007,7 @@ export default function AwardsExplorer({ onSelectCompany, onOpenDateTenders }) {
                       )}
                       {item.is_joint_award && item.winner_amount && item.award_amount && item.winner_amount !== item.award_amount && (
                         <div className="mt-0.5 text-[11px] text-[#6B5B38]">
-                          全案 {formatCompactMoney(item.award_amount)}
+                          全案總額 {formatCompactMoney(item.award_amount)}
                         </div>
                       )}
                     </div>
