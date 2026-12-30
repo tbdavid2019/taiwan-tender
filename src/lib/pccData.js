@@ -566,4 +566,53 @@ export function awardsToCsv(items) {
   return "\uFEFF" + lines.join("\r\n");
 }
 
+export function buildListedTickerChips(items, sortBy = "amount_desc") {
+  const map = new Map();
+  for (const r of items || []) {
+    if (!r?.is_listed_group || !r?.stock_code) continue;
+    const code = String(r.stock_code);
+    const cur = map.get(code) || {
+      code,
+      market: r.stock_market || "TWSE",
+      alias: r.stock_alias || r.registered_name || code,
+      winCount: 0,
+      exclusiveTotal: 0,
+      maxTenderAmount: 0,
+      jointCount: 0,
+      hasDirect: false,
+      hasBranch: false,
+      hasSub: false,
+    };
+    cur.winCount += 1;
+    const excl = Number(r.exclusive_amount || 0);
+    if (excl > 0) cur.exclusiveTotal += excl;
+    const cand = Number(r.exclusive_amount || r.winner_amount || r.award_amount || 0);
+    if (cand > cur.maxTenderAmount) cur.maxTenderAmount = cand;
+    if (r.is_joint_award) cur.jointCount += 1;
+    if (r.listed_match_type === "direct") cur.hasDirect = true;
+    if (r.listed_match_type === "branch") cur.hasBranch = true;
+    if (r.listed_match_type === "subsidiary") cur.hasSub = true;
+    map.set(code, cur);
+  }
 
+  const list = [...map.values()];
+  if (sortBy === "wins_desc") {
+    return list.sort(
+      (a, b) =>
+        b.winCount - a.winCount ||
+        b.exclusiveTotal - a.exclusiveTotal ||
+        b.maxTenderAmount - a.maxTenderAmount ||
+        a.code.localeCompare(b.code),
+    );
+  }
+  if (sortBy === "code_asc") {
+    return list.sort((a, b) => a.code.localeCompare(b.code));
+  }
+  return list.sort(
+    (a, b) =>
+      b.exclusiveTotal - a.exclusiveTotal ||
+      b.maxTenderAmount - a.maxTenderAmount ||
+      b.winCount - a.winCount ||
+      a.code.localeCompare(b.code),
+  );
+}

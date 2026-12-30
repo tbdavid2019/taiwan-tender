@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import {
   awardsToCsv,
+  buildListedTickerChips,
   fetchRecentAwards,
   filterAwardWinners,
   formatCompactMoney,
@@ -105,6 +106,8 @@ export default function AwardsExplorer({ onSelectCompany, onOpenDateTenders }) {
   const [keyword, setKeyword] = useState("");
   const [stockCode, setStockCode] = useState("");
   const [sortBy, setSortBy] = useState("amount_desc");
+  const [tickerSort, setTickerSort] = useState("amount_desc");
+  const [tickerCompact, setTickerCompact] = useState(false);
   const [page, setPage] = useState(1);
   const [copiedId, setCopiedId] = useState("");
   const [showApiBox, setShowApiBox] = useState(true);
@@ -115,17 +118,45 @@ export default function AwardsExplorer({ onSelectCompany, onOpenDateTenders }) {
   const [keyMessage, setKeyMessage] = useState("");
   const ime = useImeGuard();
 
+  const fetchGatewayJson = async (path, options) => {
+    const primaryUrl = `${TENDER_API_BASE}${path}`;
+    try {
+      const res = await fetch(primaryUrl, options);
+      const ctype = (res.headers.get("Content-Type") || "").toLowerCase();
+      if (res.status !== 404 && ctype.includes("application/json")) {
+        return { res, data: await res.json() };
+      }
+    } catch {
+      // fall through to fallback gateway
+    }
+    const fallbackUrl = `https://tender-api.david888.com${path}`;
+    const res = await fetch(fallbackUrl, options);
+    return { res, data: await res.json() };
+  };
+
+  const clearStoredApiKey = () => {
+    setApiKey("");
+    setKeyStatus(null);
+    try {
+      window.localStorage.removeItem(LS_API_KEY);
+    } catch {
+      // ignore
+    }
+  };
+
   const refreshKeyStatus = async (targetKey) => {
     const k = String(targetKey || apiKey || "").trim();
     if (!k) return;
     setKeyLoading(true);
     setKeyMessage("");
     try {
-      const res = await fetch(`${TENDER_API_BASE}/v1/keys/me`, {
+      const { res, data } = await fetchGatewayJson("/v1/keys/me", {
         headers: { Authorization: `Bearer ${k}` },
       });
-      const data = await res.json();
-      if (!res.ok) {
+      if (res.status === 401) {
+        clearStoredApiKey();
+        setKeyMessage("本機保存的 API Key 已失效或不存在，請重新領取或輸入有效 Key。");
+      } else if (!res.ok) {
         setKeyMessage(data?.message || `查詢額度失敗 (HTTP ${res.status})`);
       } else {
         setKeyStatus(data);
@@ -146,12 +177,11 @@ export default function AwardsExplorer({ onSelectCompany, onOpenDateTenders }) {
     setKeyLoading(true);
     setKeyMessage("");
     try {
-      const res = await fetch(`${TENDER_API_BASE}/v1/keys/issue`, {
+      const { res, data } = await fetchGatewayJson("/v1/keys/issue", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ device_id: deviceId }),
       });
-      const data = await res.json();
       if (!res.ok) {
         setKeyMessage(data?.message || `領取失敗 (HTTP ${res.status})`);
         return;
@@ -229,31 +259,8 @@ export default function AwardsExplorer({ onSelectCompany, onOpenDateTenders }) {
 
   // Quick stock ticker pills for the selected date
   const listedTickerChips = useMemo(() => {
-    const map = new Map();
-    for (const r of dayItems) {
-      if (!r.is_listed_group || !r.stock_code) continue;
-      const code = String(r.stock_code);
-      const cur = map.get(code) || {
-        code,
-        market: r.stock_market || "TWSE",
-        alias: r.stock_alias || r.registered_name || code,
-        winCount: 0,
-        exclusiveTotal: 0,
-        hasDirect: false,
-        hasBranch: false,
-        hasSub: false,
-      };
-      cur.winCount += 1;
-      if (r.exclusive_amount > 0) cur.exclusiveTotal += Number(r.exclusive_amount);
-      if (r.listed_match_type === "direct") cur.hasDirect = true;
-      if (r.listed_match_type === "branch") cur.hasBranch = true;
-      if (r.listed_match_type === "subsidiary") cur.hasSub = true;
-      map.set(code, cur);
-    }
-    return [...map.values()].sort(
-      (a, b) => b.exclusiveTotal - a.exclusiveTotal || b.winCount - a.winCount || a.code.localeCompare(b.code),
-    );
-  }, [dayItems]);
+    return buildListedTickerChips(dayItems, tickerSort);
+  }, [dayItems, tickerSort]);
 
   const filtered = useMemo(() => {
     return filterAwardWinners(dayItems, {
@@ -417,32 +424,98 @@ export default function AwardsExplorer({ onSelectCompany, onOpenDateTenders }) {
         {/* Listed Company Quick Ticker Chips */}
         {listedTickerChips.length > 0 && (
           <div className="mb-4 rounded-xl border border-[#EFE1B8] bg-[#FFFDF7] p-3">
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#9A3412]">
-                <TrendingUp className="h-3.5 w-3.5" />
-                {formatDate(activeDate)} 上市櫃集團得標速覽（點選代號篩選，共 {listedTickerChips.length} 檔股票）
-              </span>
-              {stockCode && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setStockCode("");
-                    setPage(1);
-                  }}
-                  className="text-xs font-semibold text-[#9A3412] underline"
-                >
-                  顯示全部股票
-                </button>
-              )}
+            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#9A3412]">
+                  <TrendingUp className="h-3.5 w-3.5" />
+                  {formatDate(activeDate)} 上市櫃集團得標速覽（共 {listedTickerChips.length} 檔股票）
+                </span>
+                {stockCode && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStockCode("");
+                      setPage(1);
+                    }}
+                    className="text-xs font-semibold text-[#9A3412] underline"
+                  >
+                    顯示全部股票
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {/* Sort control */}
+                <div className="inline-flex items-center rounded-lg border border-[#E6D2A3] bg-[#FFF9E8] p-0.5 text-[11px] font-semibold">
+                  {[
+                    { id: "amount_desc", label: "金額高→低" },
+                    { id: "wins_desc", label: "件數" },
+                    { id: "code_asc", label: "股號" },
+                  ].map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setTickerSort(opt.id)}
+                      className={`rounded-md px-2 py-0.5 transition ${
+                        tickerSort === opt.id
+                          ? "bg-[#2B251A] text-[#FFB010]"
+                          : "text-[#5C5038] hover:text-[#2B251A]"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Amount vs Compact toggle */}
+                <div className="inline-flex items-center rounded-lg border border-[#E6D2A3] bg-[#FFF9E8] p-0.5 text-[11px] font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => setTickerCompact(false)}
+                    className={`rounded-md px-2 py-0.5 transition ${
+                      !tickerCompact
+                        ? "bg-[#FFB010] text-[#2B251A]"
+                        : "text-[#5C5038] hover:text-[#2B251A]"
+                    }`}
+                  >
+                    顯示金額
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTickerCompact(true)}
+                    className={`rounded-md px-2 py-0.5 transition ${
+                      tickerCompact
+                        ? "bg-[#FFB010] text-[#2B251A]"
+                        : "text-[#5C5038] hover:text-[#2B251A]"
+                    }`}
+                  >
+                    精簡模式
+                  </button>
+                </div>
+              </div>
             </div>
+
             <div className="flex flex-wrap gap-1.5">
               {listedTickerChips.map((chip) => {
                 const active = stockCode === chip.code;
                 const isTpex = chip.market === "TPEx";
+                const amountLabel =
+                  chip.exclusiveTotal > 0
+                    ? `${formatCompactMoney(chip.exclusiveTotal)}${chip.jointCount > 0 ? ` +${chip.jointCount}合` : ""}`
+                    : chip.maxTenderAmount > 0
+                      ? `共同 ${formatCompactMoney(chip.maxTenderAmount)}`
+                      : "";
                 return (
                   <button
                     key={chip.code}
                     type="button"
+                    title={
+                      chip.exclusiveTotal > 0
+                        ? `獨得金額合計 ${formatMoney(chip.exclusiveTotal)} 元（${chip.winCount} 筆）`
+                        : chip.maxTenderAmount > 0
+                          ? `共同決標案總額 ${formatMoney(chip.maxTenderAmount)} 元（${chip.winCount} 筆）`
+                          : `${chip.code} ${chip.alias}`
+                    }
                     onClick={() => {
                       setStockCode(active ? "" : chip.code);
                       if (listedMode === "all") setListedMode("listed_group");
@@ -458,6 +531,19 @@ export default function AwardsExplorer({ onSelectCompany, onOpenDateTenders }) {
                   >
                     <span className="font-mono">{chip.code}</span>
                     <span>{chip.alias}</span>
+                    {!tickerCompact && amountLabel && (
+                      <span
+                        className={`font-mono text-[11px] font-bold ${
+                          active
+                            ? "text-[#FFE08A]"
+                            : isTpex
+                              ? "text-emerald-950"
+                              : "text-[#6B2109]"
+                        }`}
+                      >
+                        · {amountLabel}
+                      </span>
+                    )}
                     <span className="rounded-full bg-black/10 px-1.5 font-mono text-[11px]">{chip.winCount}</span>
                   </button>
                 );

@@ -214,4 +214,66 @@ test("filterAwardWinners filters listed group, match types, and exports awards C
   assert.ok(csv.includes("上市櫃子公司"));
 });
 
+import { buildListedTickerChips } from "./pccData.js";
 
+test("buildListedTickerChips aggregates exclusive/joint amounts and sorts by amount, wins, or code", () => {
+  const rows = [
+    {
+      is_listed_group: true,
+      stock_code: "5212",
+      stock_market: "TPEx",
+      stock_alias: "凌網",
+      exclusive_amount: 1600000,
+      award_amount: 1600000,
+      is_joint_award: false,
+      listed_match_type: "direct",
+    },
+    {
+      is_listed_group: true,
+      stock_code: "5212",
+      stock_market: "TPEx",
+      stock_alias: "凌網",
+      exclusive_amount: 2400000,
+      award_amount: 2400000,
+      is_joint_award: false,
+      listed_match_type: "subsidiary",
+    },
+    {
+      is_listed_group: true,
+      stock_code: "2412",
+      stock_market: "TWSE",
+      stock_alias: "中華電",
+      exclusive_amount: 50000000,
+      award_amount: 50000000,
+      is_joint_award: false,
+      listed_match_type: "direct",
+    },
+    {
+      is_listed_group: true,
+      stock_code: "1605",
+      stock_market: "TWSE",
+      stock_alias: "華新",
+      exclusive_amount: null,
+      award_amount: 26380339335,
+      is_joint_award: true,
+      listed_match_type: "direct",
+    },
+  ];
+
+  const byAmount = buildListedTickerChips(rows, "amount_desc");
+  assert.deepEqual(
+    byAmount.map((c) => c.code),
+    ["2412", "5212", "1605"],
+  );
+  assert.equal(byAmount[1].exclusiveTotal, 4000000);
+  assert.equal(byAmount[2].maxTenderAmount, 26380339335);
+
+  const byWins = buildListedTickerChips(rows, "wins_desc");
+  assert.equal(byWins[0].code, "5212");
+
+  const byCode = buildListedTickerChips(rows, "code_asc");
+  assert.deepEqual(
+    byCode.map((c) => c.code),
+    ["1605", "2412", "5212"],
+  );
+});
