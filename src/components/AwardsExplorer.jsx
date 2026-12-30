@@ -401,7 +401,7 @@ export default function AwardsExplorer({ onSelectCompany, onOpenDateTenders }) {
                 }}
                 onCompositionStart={ime.onCompositionStart}
                 onCompositionEnd={ime.onCompositionEnd}
-                placeholder="例如：2412、中華電、5212、資安"
+                placeholder="例如：2412、中華電、資安"
                 className="w-full rounded-lg border border-[#DDC58B] py-2 pl-8 pr-3 text-sm text-[#2B251A] placeholder:text-[#8C7A58] focus:border-[#D97706] focus:outline-none focus:ring-2 focus:ring-[#FFB010]/30"
               />
             </div>
