@@ -430,3 +430,140 @@ export function clearRegistrationCache() {
   registrationCache.clear();
 }
 
+export async function fetchRecentAwards() {
+  const base = getIntelBase();
+  return fetchJsonOrGz(`${base}/recent_awards.json.gz`, `${base}/daily_awards_today.json`);
+}
+
+export async function fetchDailyAwardsToday() {
+  return fetchJson(`${getIntelBase()}/daily_awards_today.json`);
+}
+
+export function filterAwardWinners(items, filters) {
+  const {
+    date = "",
+    listedMode = "all",
+    matchType = "不限",
+    category = "不限",
+    keyword = "",
+    stockCode = "",
+    sortBy = "amount_desc",
+  } = filters || {};
+
+  const kw = keyword.trim().toLowerCase();
+  const sc = stockCode.trim().toUpperCase();
+
+  const filtered = (items || []).filter((item) => {
+    if (date && String(item.date || "") !== String(date)) return false;
+    if (listedMode === "listed_group" && !item.is_listed_group) return false;
+    if (listedMode === "listed_direct" && !item.is_listed) return false;
+    if (listedMode === "TWSE" && (!item.is_listed_group || item.stock_market !== "TWSE")) return false;
+    if (listedMode === "TPEx" && (!item.is_listed_group || item.stock_market !== "TPEx")) return false;
+    if (matchType !== "不限" && item.listed_match_type !== matchType) return false;
+    if (category !== "不限" && item.category !== category) return false;
+    if (sc && String(item.stock_code || "").toUpperCase() !== sc) return false;
+    if (kw) {
+      const hay = [
+        item.company_name,
+        item.registered_name,
+        item.tax_id,
+        item.stock_code,
+        item.stock_symbol,
+        item.stock_alias,
+        item.title,
+        item.unit_name,
+        item.job_number,
+        item.category_raw,
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      if (!hay.includes(kw)) return false;
+    }
+    return true;
+  });
+
+  if (sortBy === "stock_first") {
+    return [...filtered].sort(
+      (a, b) =>
+        Number(Boolean(b.is_listed)) - Number(Boolean(a.is_listed)) ||
+        Number(Boolean(b.is_listed_group)) - Number(Boolean(a.is_listed_group)) ||
+        Number(b.exclusive_amount || b.award_amount || 0) - Number(a.exclusive_amount || a.award_amount || 0),
+    );
+  }
+  if (sortBy === "floor_asc") {
+    return [...filtered].sort((a, b) => {
+      const fa = Number.isFinite(Number(a.floor_ratio)) ? Number(a.floor_ratio) : 9999;
+      const fb = Number.isFinite(Number(b.floor_ratio)) ? Number(b.floor_ratio) : 9999;
+      return fa - fb || Number(b.award_amount || 0) - Number(a.award_amount || 0);
+    });
+  }
+  return [...filtered].sort(
+    (a, b) =>
+      Number(b.exclusive_amount || b.winner_amount || b.award_amount || 0) -
+        Number(a.exclusive_amount || a.winner_amount || a.award_amount || 0) ||
+      Number(Boolean(b.is_listed_group)) - Number(Boolean(a.is_listed_group)),
+  );
+}
+
+export function awardsToCsv(items) {
+  const headers = [
+    "得標日期",
+    "上市櫃關聯",
+    "匹配類型",
+    "股票代號",
+    "市場別",
+    "股價代號",
+    "股票簡稱",
+    "統一編號",
+    "得標廠商",
+    "主體/登記名稱",
+    "標案名稱",
+    "採購性質",
+    "標的分類/項目",
+    "招標機關",
+    "案號",
+    "標案決標總額",
+    "單家得標金額",
+    "共同決標家數",
+    "底價落點%",
+    "原始連結",
+  ];
+  const escapeCell = (val) => {
+    const s = val === null || val === undefined ? "" : String(val);
+    if (/[",\n\r]/.test(s)) return `"${s.replaceAll('"', '""')}"`;
+    return s;
+  };
+  const lines = [headers.map(escapeCell).join(",")];
+  for (const r of items || []) {
+    lines.push(
+      [
+        formatDate(r.date),
+        r.is_listed ? "上市櫃主體/分公司" : r.is_listed_group ? "上市櫃子公司" : "非上市櫃",
+        r.listed_match_type || "",
+        r.stock_code || "",
+        r.stock_market || "",
+        r.stock_symbol || "",
+        r.stock_alias || "",
+        r.tax_id || "",
+        r.company_name || "",
+        r.registered_name || "",
+        r.title || "",
+        r.category || "",
+        r.category_raw || "",
+        r.unit_name || "",
+        r.job_number || "",
+        r.award_amount ?? "",
+        r.winner_amount ?? "",
+        r.winners_count ?? "",
+        r.floor_ratio ?? "",
+        r.source_url || "",
+      ]
+        .map(escapeCell)
+        .join(","),
+    );
+  }
+  return "\uFEFF" + lines.join("\r\n");
+}
+
+

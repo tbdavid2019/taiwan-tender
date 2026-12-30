@@ -2,10 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { gzipSync } from "node:zlib";
 import {
+  awardsToCsv,
   clearRegistrationCache,
   computeCompanyAgeYears,
   computeYearWindowStats,
   fetchCompanyRegistration,
+  filterAwardWinners,
   filterOpenTenders,
   filterTenders,
   formatCompactMoney,
@@ -145,4 +147,71 @@ test("normalizeTaxId, computeCompanyAgeYears, and fetchCompanyRegistration work 
   });
   assert.equal(missing, null);
 });
+
+test("filterAwardWinners filters listed group, match types, and exports awards CSV", () => {
+  const sample = [
+    {
+      date: "20261230",
+      filename: "A1",
+      tax_id: "24540267",
+      company_name: "藍新資訊股份有限公司",
+      is_listed: true,
+      is_listed_group: true,
+      listed_match_type: "direct",
+      stock_code: "6938",
+      stock_market: "TPEx",
+      stock_symbol: "6938.TWO",
+      stock_alias: "藍新資訊",
+      award_amount: 9344015,
+      winner_amount: 9344015,
+      exclusive_amount: 9344015,
+      winners_count: 1,
+      category: "勞務類",
+      title: "機房維運案",
+    },
+    {
+      date: "20261230",
+      filename: "A2",
+      tax_id: "56610834",
+      company_name: "凌網資訊股份有限公司",
+      is_listed: false,
+      is_listed_group: true,
+      listed_match_type: "subsidiary",
+      stock_code: "5212",
+      stock_market: "TPEx",
+      stock_symbol: "5212.TWO",
+      stock_alias: "凌網",
+      award_amount: 1600000,
+      exclusive_amount: 1600000,
+      winners_count: 1,
+      category: "勞務類",
+      title: "網站維護案",
+    },
+    {
+      date: "20261230",
+      filename: "A3",
+      tax_id: "11223344",
+      company_name: "一般企業有限公司",
+      is_listed: false,
+      is_listed_group: false,
+      listed_match_type: null,
+      award_amount: 500000,
+      exclusive_amount: 500000,
+      winners_count: 1,
+      category: "財物類",
+      title: "辦公設備採購",
+    },
+  ];
+
+  assert.equal(filterAwardWinners(sample, { listedMode: "listed_group" }).length, 2);
+  assert.equal(filterAwardWinners(sample, { listedMode: "listed_direct" }).length, 1);
+  assert.equal(filterAwardWinners(sample, { matchType: "subsidiary" })[0].stock_code, "5212");
+  assert.equal(filterAwardWinners(sample, { stockCode: "6938" }).length, 1);
+
+  const csv = awardsToCsv(sample);
+  assert.ok(csv.startsWith("\uFEFF"));
+  assert.ok(csv.includes("6938.TWO"));
+  assert.ok(csv.includes("上市櫃子公司"));
+});
+
 

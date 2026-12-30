@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
-import { Database, ExternalLink, FileSpreadsheet, Landmark, Megaphone, Swords } from "lucide-react";
+import { Award, Database, ExternalLink, FileSpreadsheet, Landmark, Megaphone, Swords } from "lucide-react";
+import AwardsExplorer from "./components/AwardsExplorer.jsx";
 import BiddingExplorer from "./components/BiddingExplorer.jsx";
 import TendersExplorer from "./components/TendersExplorer.jsx";
 import CompetitiveIntel from "./components/CompetitiveIntel.jsx";
@@ -12,7 +13,7 @@ function readInitialUrlState() {
   const params = new URLSearchParams(window.location.search);
   const company = params.get("company") || "";
   const rawTab = params.get("tab") || (company ? "intel" : "bidding");
-  const validTab = ["bidding", "tenders", "intel"].includes(rawTab) ? rawTab : "bidding";
+  const validTab = ["bidding", "awards", "tenders", "intel"].includes(rawTab) ? rawTab : "bidding";
   const date = params.get("date") || "";
   return {
     tab: validTab,
@@ -82,6 +83,8 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
+  const listedAwardsCount = intelSummary?.latest_awards_stats?.listed_group_winners_count;
+
   return (
     <div className="min-h-screen bg-[#FFF9E8] text-[#2B251A]">
       {/* Top Navbar */}
@@ -136,6 +139,27 @@ export default function App() {
             </button>
             <button
               type="button"
+              onClick={() => setTab("awards")}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-4 py-2 text-sm font-bold transition ${
+                tab === "awards"
+                  ? "border-[#6B5B38]/50 bg-[#FFB010] text-[#2B251A] shadow-sm"
+                  : "border-[#DDC58B] bg-[#FFF0CC]/70 text-[#2B251A] hover:bg-[#FFF0CC]"
+              }`}
+            >
+              <Award className="h-4 w-4" />
+              今日得標／上市股
+              {listedAwardsCount > 0 && (
+                <span
+                  className={`rounded-full px-2 py-0.5 font-mono text-xs font-bold ${
+                    tab === "awards" ? "bg-[#2B251A] text-[#FFFDF7]" : "bg-[#FFFEFA] text-[#9A3412]"
+                  }`}
+                >
+                  {listedAwardsCount} 家上市櫃
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
               onClick={() => setTab("tenders")}
               className={`inline-flex items-center gap-1.5 rounded-xl border px-4 py-2 text-sm font-bold transition ${
                 tab === "tenders"
@@ -172,6 +196,8 @@ export default function App() {
 
         {tab === "bidding" ? (
           <BiddingExplorer onOpenDateTenders={handleOpenDateTenders} />
+        ) : tab === "awards" ? (
+          <AwardsExplorer onSelectCompany={handleSelectCompany} onOpenDateTenders={handleOpenDateTenders} />
         ) : tab === "tenders" ? (
           <TendersExplorer
             manifest={manifest}
