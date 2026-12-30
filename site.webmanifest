@@ -1,0 +1,22 @@
+{
+  "name": "台灣政府標案檢索與競爭情報｜Taiwan Tender",
+  "short_name": "Taiwan Tender",
+  "description": "免費免登入查詢台灣政府電子採購網公開招標公告、歷史決標紀錄與廠商競爭情報，提供預算篩選、得標勝率、底價落點與對手交手紀錄分析。",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#FFB010",
+  "background_color": "#FFF9E8",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
