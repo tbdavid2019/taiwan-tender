@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from "react";
-import { Award, Database, ExternalLink, FileSpreadsheet, Landmark, Megaphone, Swords } from "lucide-react";
+import { Award, BarChart3, Database, ExternalLink, FileSpreadsheet, Landmark, Megaphone, Swords } from "lucide-react";
 import AwardsExplorer from "./components/AwardsExplorer.jsx";
 import BiddingExplorer from "./components/BiddingExplorer.jsx";
 import TendersExplorer from "./components/TendersExplorer.jsx";
 import CompetitiveIntel from "./components/CompetitiveIntel.jsx";
+import MarketDashboard from "./components/MarketDashboard.jsx";
 import { fetchIntelSummary, fetchManifest, formatDate, shardForCompanyKey } from "./lib/pccData.js";
 
 function readInitialUrlState() {
@@ -13,7 +14,7 @@ function readInitialUrlState() {
   const params = new URLSearchParams(window.location.search);
   const company = params.get("company") || "";
   const rawTab = params.get("tab") || (company ? "intel" : "bidding");
-  const validTab = ["bidding", "awards", "tenders", "intel"].includes(rawTab) ? rawTab : "bidding";
+  const validTab = ["bidding", "awards", "dashboard", "tenders", "intel"].includes(rawTab) ? rawTab : "bidding";
   const date = params.get("date") || "";
   return {
     tab: validTab,
@@ -137,7 +138,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setTab("bidding")}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-4 py-2 text-sm font-bold transition ${
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-sm font-bold transition ${
                 tab === "bidding"
                   ? "border-[#6B5B38]/50 bg-[#FFB010] text-[#2B251A] shadow-sm"
                   : "border-[#DDC58B] bg-[#FFF0CC]/70 text-[#2B251A] hover:bg-[#FFF0CC]"
@@ -158,7 +159,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setTab("awards")}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-4 py-2 text-sm font-bold transition ${
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-sm font-bold transition ${
                 tab === "awards"
                   ? "border-[#6B5B38]/50 bg-[#FFB010] text-[#2B251A] shadow-sm"
                   : "border-[#DDC58B] bg-[#FFF0CC]/70 text-[#2B251A] hover:bg-[#FFF0CC]"
@@ -179,8 +180,20 @@ export default function App() {
             </button>
             <button
               type="button"
+              onClick={() => setTab("dashboard")}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-sm font-bold transition ${
+                tab === "dashboard"
+                  ? "border-[#6B5B38]/50 bg-[#FFB010] text-[#2B251A] shadow-sm"
+                  : "border-[#DDC58B] bg-[#FFF0CC]/70 text-[#2B251A] hover:bg-[#FFF0CC]"
+              }`}
+            >
+              <BarChart3 className="h-4 w-4" />
+              市場儀表板
+            </button>
+            <button
+              type="button"
               onClick={() => setTab("tenders")}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-4 py-2 text-sm font-bold transition ${
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-sm font-bold transition ${
                 tab === "tenders"
                   ? "border-[#6B5B38]/50 bg-[#FFB010] text-[#2B251A] shadow-sm"
                   : "border-[#DDC58B] bg-[#FFF0CC]/70 text-[#2B251A] hover:bg-[#FFF0CC]"
@@ -192,7 +205,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setTab("intel")}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-4 py-2 text-sm font-bold transition ${
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-sm font-bold transition ${
                 tab === "intel"
                   ? "border-[#6B5B38]/50 bg-[#FFB010] text-[#2B251A] shadow-sm"
                   : "border-[#DDC58B] bg-[#FFF0CC]/70 text-[#2B251A] hover:bg-[#FFF0CC]"
@@ -223,6 +236,8 @@ export default function App() {
             onSelectCompany={handleSelectCompany}
             onOpenDateTenders={handleOpenDateTenders}
           />
+        ) : tab === "dashboard" ? (
+          <MarketDashboard onOpenDateTenders={handleOpenDateTenders} />
         ) : tab === "tenders" ? (
           <TendersExplorer
             manifest={manifest}

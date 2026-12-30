@@ -118,6 +118,11 @@ export async function fetchIntelSummary() {
   return fetchJson(`${getIntelBase()}/summary.json`);
 }
 
+export async function fetchMarketDashboard() {
+  const base = getIntelBase();
+  return fetchJsonOrGz(`${base}/market_dashboard.json.gz`, `${base}/market_dashboard.json`);
+}
+
 export async function fetchSearchIndex() {
   const base = getIntelBase();
   return fetchJsonOrGz(`${base}/search_index.json.gz`, `${base}/search_index.json`);
